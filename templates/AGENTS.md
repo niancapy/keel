@@ -29,4 +29,4 @@
 - 复杂任务立项与交接：`docs/plans/TEMPLATE.md`
 - 测试编写红线：`docs/rules/test-standards.md`
 - 代码审阅口径：`REVIEW.md`
-- 局部目录规范：改动具体模块前，运行 `rule-index for <path>` 获取对应规则。
+- 局部目录规范：改动具体模块前，运行 `rule-index for <path>` 或 `rule-index for --diff` 获取对应规则。

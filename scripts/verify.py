@@ -58,11 +58,9 @@ def check_agents_md_length() -> None:
 
 def check_install() -> None:
     packs = ("rule-index", "compound-lessons", "repo-hygiene", "task-dispatch")
-    for name in ("README.md", "BOOTSTRAP_PROMPT.md"):
-        doc = (ROOT / name).read_text(encoding="utf-8")
-        for marker in (*packs, "精简模式 = 仅底座", "进阶模式 = 底座 + 全 4 包", "确认卡", "OK"):
-            assert marker in doc, f"{name} missing {marker}"
     prompt = (ROOT / "BOOTSTRAP_PROMPT.md").read_text(encoding="utf-8")
+    for marker in (*packs, "确认卡", "OK"):
+        assert marker in prompt, f"BOOTSTRAP_PROMPT.md missing {marker}"
     for number, pack in enumerate(packs, 1):
         assert f"] {number}. {pack}" in prompt, f"Missing card option {pack}"
     print("[OK] Modular install and one-screen confirmation card passed.")
@@ -81,7 +79,11 @@ def check_skills_frontmatter() -> None:
         print(f"[OK] Skill frontmatter valid: {rel}")
 
 def check_tool_agnostic_main() -> None:
-    for p in list((ROOT / "templates").rglob("*")) + [ROOT / "BOOTSTRAP_PROMPT.md", ROOT / "optional/skills/task-dispatch/SKILL.md"]:
+    for p in [
+        *(ROOT / "templates").rglob("*"),
+        ROOT / "BOOTSTRAP_PROMPT.md",
+        *(ROOT / "optional/skills").rglob("*.md"),
+    ]:
         if p.is_file() and p.name != "LICENSE":
             lower = p.read_text(encoding="utf-8").lower()
             for word in ("orca", "antigravity"):

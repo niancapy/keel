@@ -16,8 +16,6 @@
    - **入口收口与清除 `CLAUDE.md`**：全仓统一仅以 `AGENTS.md` 作为入口，**禁止保留 `CLAUDE.md`**；若目标仓库已存在 `CLAUDE.md` 或 `GEMINI.md`，将其有效规则合并入 `AGENTS.md` 后**删除 `CLAUDE.md`**（`GEMINI.md` 同步删除或改为薄指针），并清理仓内对 `CLAUDE.md` 的冗余引用。
 3. 若为存量老项目，执行 `git log -n 40 --oneline`（或近 60 天提交），识别高频修复/返工领域作为 `LESSONS.md` 的真实冷启动素材；同时检查历史静态检查是否全绿，若存在历史红灯，准备增量检查命令（如仅检查变更文件）。
 
-精简模式 = 仅底座，进阶模式 = 底座 + 全 4 包。
-
 ## 第 2 步：确定安装组合（指定即直装 / 未指定则发 1 屏确认卡）
 
 本脚手架采用 **「1 个默认底座 + 4 个独立可选包」** 结构：
@@ -47,8 +45,8 @@
   收到用户回复后立即进入第 3 步。
 
 ### 路由用法（包 1）
-在仓库根目录运行所选脚本（下文以 `rule-index` 代称）。`write` 将 `docs/rules/**/*.md` 的 `paths` 和 `docs/architecture/subsystems/*.md` 的 `applies_to` 列表合并到 `docs/rules/INDEX.json`，跳过未声明路由的子系统文档。`check` 仅校验索引一致性。
-- `rule-index for --diff [base-ref]` 不传参数时合并暂存、未暂存和未跟踪文件（排除忽略项），传入基准时仅查询 `<base-ref>...HEAD`（如 `rule-index for --diff main`）。两者均排除删除项，无变更时静默成功。
+在仓库根目录运行 `rule-index write`，将 `docs/rules/**/*.md` 的 `paths` 和 `docs/architecture/subsystems/*.md` 的 `applies_to` 合并到 `docs/rules/INDEX.json`。`check` 仅校验索引一致性。
+`rule-index for --diff [base-ref]` 默认查询暂存、未暂存及未跟踪文件（排除忽略项），指定基准时仅查询 `<base-ref>...HEAD`。两者均排除删除项，无变更时静默成功。
 
 ## 第 3 步：填充与无损合并核心模板
 - **选装技能**：保留各自的 `<包名>/SKILL.md` 子路径，在 `AGENTS.md` 中仅列已安装技能的路径与触发点（合入复盘、周期体检、接单分流）。

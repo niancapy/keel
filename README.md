@@ -2,7 +2,7 @@
 
 一套**工具无关、极简起步、痛点驱动演进**的 AI 研发项目脚手架启动包，适用于任意 Coding Agent，单 Agent 或多分支并行皆适用。
 
-核心原则：**约束金字塔（0-Token 硬检查与文件名约定优先）+ 冷启动极瘦（`AGENTS.md` ≤ 60 行）+ 按需查文档 + 错题 `no-prose` 下沉门禁**。
+核心原则：**约束金字塔（0-Token 硬检查与文件名约定优先）+ 冷启动极瘦（`AGENTS.md` ≤ 60 行，按 Unicode 字符计建议 ≤ 2000、硬上限 3000）+ 按需查文档 + 错题 `no-prose` 下沉门禁**。
 
 ## 设计理念：约束金字塔
 
@@ -34,12 +34,9 @@
 3. **`repo-hygiene`**：周期大扫除 Skill，支持按需单跑工具提速、单测去脆、存量 AI Slop 扫荡与强假设性能/成本深挖。
 4. **`task-dispatch`**：工具无关的 **T0–T4 轻重分流与并行调度** Skill（直办 / 单轨快修 / 并行 Worktree / 高危立项 + 先红后绿 + 独立只读审）。
 
-精简模式 = 仅底座，进阶模式 = 底座 + 全 4 包。底座包含 MITNC-1.1 协议模板。明确选包直接安装，否则先看一屏确认卡，回复 `OK` 或指定编号。
-`AGENTS.md` 入口只留触发词，细则下沉 `docs/architecture/invariants.md`。按 Unicode 字符计，建议 ≤ 2000，硬上限 3000。
-
 ### 路由用法（包 1）
-在仓库根目录运行所选脚本（下文以 `rule-index` 代称）。`write` 将 `docs/rules/**/*.md` 的 `paths` 和 `docs/architecture/subsystems/*.md` 的 `applies_to` 列表合并到 `docs/rules/INDEX.json`，跳过未声明路由的子系统文档。`check` 仅校验索引一致性。
-- `rule-index for --diff [base-ref]` 不传参数时合并暂存、未暂存和未跟踪文件（排除忽略项），传入基准时仅查询 `<base-ref>...HEAD`（如 `rule-index for --diff main`）。两者均排除删除项，无变更时静默成功。
+`rule-index write` 合并索引 `docs/rules/` 的 `paths` 与 `docs/architecture/subsystems/` 的 `applies_to`。
+`rule-index for --diff [base-ref]` 按本地变更或 `<base-ref>...HEAD` 查询规则。
 
 * 老项目增量迁移会自动跳过业务代码修改，按近 60 天 `git log` 冷启动真实错题，并对历史红灯补增量检查命令。
 

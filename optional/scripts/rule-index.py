@@ -10,7 +10,6 @@ import sys
 from pathlib import Path
 
 DEFAULT_RULES_DIR = Path("docs/rules")
-DEFAULT_INDEX_FILE = Path("docs/rules/INDEX.json")
 
 
 def parse_frontmatter(text: str, field: str) -> dict:
@@ -96,7 +95,7 @@ def build_index(rules_dir: Path, root: Path) -> list[dict]:
         sources.append((root / "docs/architecture/subsystems", "applies_to"))
     for folder, field in sources:
         for md in folder.rglob("*.md"):
-            if not md.is_file() or md.suffix != ".md":
+            if not md.is_file():
                 continue
             rel = md.resolve().relative_to(root.resolve()).as_posix()
             meta = parse_frontmatter(md.read_text(encoding="utf-8"), field)
@@ -178,13 +177,12 @@ def cmd_for(targets: list[str], rules_dir: Path, index_file: Path, root: Path) -
 def main(argv: list[str]) -> int:
     root = Path.cwd()
     rules_dir = DEFAULT_RULES_DIR
-    index_file = DEFAULT_INDEX_FILE
 
     args = list(argv)
     if len(args) >= 3 and args[0] == "--rules-dir":
         rules_dir = Path(args[1])
-        index_file = rules_dir / "INDEX.json"
         args = args[2:]
+    index_file = rules_dir / "INDEX.json"
 
     if not args:
         print("Usage: rule-index.py [--rules-dir DIR] <write|check|for> [paths...]", file=sys.stderr)
