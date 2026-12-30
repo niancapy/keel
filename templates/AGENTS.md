@@ -1,4 +1,5 @@
 # AGENTS.md
+<!-- keel-template: v2.0 -->
 
 ## 1. 环境与验证（必跑）
 - 构建：`<FILL: build command>`

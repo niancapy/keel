@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import sys
@@ -13,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED_FILES = [
     "README.md",
+    "CHANGELOG.md",
     "LICENSE",
     "BOOTSTRAP_PROMPT.md",
     "templates/LICENSE",
@@ -28,6 +30,7 @@ REQUIRED_FILES = [
     "optional/scripts/rule-index.mjs",
     "optional/skills/compound-lessons/SKILL.md",
     "optional/skills/repo-hygiene/SKILL.md",
+    "optional/skills/task-dispatch/SKILL.md",
 ]
 
 
@@ -47,14 +50,28 @@ def check_agents_md_length() -> None:
     agents = (ROOT / "templates/AGENTS.md").read_text(encoding="utf-8")
     lines = agents.splitlines()
     assert len(lines) <= 60, f"templates/AGENTS.md has {len(lines)} lines (limit: 60)"
-    print(f"[OK] templates/AGENTS.md line count = {len(lines)} (<= 60).")
+    assert len(agents) <= 3000, f"templates/AGENTS.md has {len(agents)} characters (limit: 3000)"
+    if len(agents) > 2000:
+        print("[WARN] templates/AGENTS.md exceeds 2000 Unicode characters.")
+    print(f"[OK] templates/AGENTS.md: {len(lines)}/60 lines, {len(agents)}/3000 Unicode characters.")
+
+
+def check_install() -> None:
+    packs = ("rule-index", "compound-lessons", "repo-hygiene", "task-dispatch")
+    for name in ("README.md", "BOOTSTRAP_PROMPT.md"):
+        doc = (ROOT / name).read_text(encoding="utf-8")
+        for marker in (*packs, "精简模式 = 仅底座", "进阶模式 = 底座 + 全 4 包", "确认卡", "OK"):
+            assert marker in doc, f"{name} missing {marker}"
+    prompt = (ROOT / "BOOTSTRAP_PROMPT.md").read_text(encoding="utf-8")
+    for number, pack in enumerate(packs, 1):
+        assert f"] {number}. {pack}" in prompt, f"Missing card option {pack}"
+    print("[OK] Modular install and one-screen confirmation card passed.")
 
 
 def check_skills_frontmatter() -> None:
-    for rel in [
-        "optional/skills/compound-lessons/SKILL.md",
-        "optional/skills/repo-hygiene/SKILL.md",
-    ]:
+    for rel in REQUIRED_FILES:
+        if not rel.endswith("/SKILL.md"):
+            continue
         text = (ROOT / rel).read_text(encoding="utf-8")
         lines = text.splitlines()
         assert lines and lines[0].strip() == "---", f"{rel} missing opening frontmatter ---"
@@ -64,7 +81,7 @@ def check_skills_frontmatter() -> None:
         print(f"[OK] Skill frontmatter valid: {rel}")
 
 def check_tool_agnostic_main() -> None:
-    for p in list((ROOT / "templates").rglob("*")) + [ROOT / "BOOTSTRAP_PROMPT.md"]:
+    for p in list((ROOT / "templates").rglob("*")) + [ROOT / "BOOTSTRAP_PROMPT.md", ROOT / "optional/skills/task-dispatch/SKILL.md"]:
         if p.is_file() and p.name != "LICENSE":
             lower = p.read_text(encoding="utf-8").lower()
             for word in ("orca", "antigravity"):
@@ -72,7 +89,7 @@ def check_tool_agnostic_main() -> None:
     print("[OK] Main branch templates are platform-agnostic.")
 
 
-def run_router_e2e(cmd_prefix: list[str], label: str) -> None:
+def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
     with tempfile.TemporaryDirectory() as tmp:
         tmp_path = Path(tmp)
         rules_dir = tmp_path / "docs/rules"
@@ -83,13 +100,20 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> None:
             encoding="utf-8",
         )
 
+        subs = tmp_path / "docs/architecture/subsystems"
+        subs.mkdir(parents=True)
+        (subs / "README.md").write_bytes(b"# No metadata\n")
+        (subs / "legacy.md").write_bytes(b"---\npaths: ['**']\n---\n")
+        (subs / "Core.md").write_bytes(b"---\r\napplies_to:\r\n  - 'core/**'\r\n---\r\n")
+        (subs / "api.md").write_bytes(b"---\napplies_to: ['api/**']\n---\n")
         # 1. write
         subprocess.run(cmd_prefix + ["write"], cwd=tmp_path, check=True, capture_output=True, text=True)
         # 2. check (LF)
         subprocess.run(cmd_prefix + ["check"], cwd=tmp_path, check=True, capture_output=True, text=True)
         # 3. check (simulate Windows core.autocrlf=true CRLF checkout)
         idx = rules_dir / "INDEX.json"
-        idx.write_bytes(idx.read_bytes().replace(b"\n", b"\r\n"))
+        index_bytes = idx.read_bytes()
+        idx.write_bytes(index_bytes.replace(b"\n", b"\r\n"))
         subprocess.run(cmd_prefix + ["check"], cwd=tmp_path, check=True, capture_output=True, text=True)
         # 4. for test file
         r1 = subprocess.run(
@@ -109,17 +133,54 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> None:
             text=True,
         )
         assert "hot-path.md" in r2.stdout, f"{label}: failed to match hot-path.md: {r2.stdout}"
-        print(f"[OK] Router e2e + CRLF passed ({label}).")
+        files = [entry["file"] for entry in json.loads(idx.read_bytes())]
+        assert files == ["docs/architecture/subsystems/Core.md", "docs/architecture/subsystems/api.md",
+                         "docs/rules/hot-path.md", "docs/rules/test-standards.md"], files
+
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgsign=false", *args], cwd=tmp_path, check=True, capture_output=True)
+
+        def diff(*args):
+            out = subprocess.check_output(cmd_prefix + ["for", "--diff", *args], cwd=tmp_path)
+            return [line.split()[1] for line in out.decode().splitlines()]
+
+        git("init", "-b", "main")
+        (tmp_path / "engine.hot.rs").write_bytes(b"before")
+        git("add", ".")
+        git("commit", "-m", "base")
+        assert diff() == []
+        git("branch", "feature")
+        (tmp_path / "main.test.ts").touch()
+        git("add", "main.test.ts")
+        git("commit", "-m", "main only")
+        git("checkout", "feature")
+        (tmp_path / "api").mkdir()
+        (tmp_path / "api/lib.rs").touch()
+        git("add", "api")
+        git("commit", "-m", "api")
+        (tmp_path / "core").mkdir()
+        (tmp_path / "core/中文 file.rs").touch()
+        git("add", "core")
+        (tmp_path / "engine.hot.rs").write_bytes(b"after")
+        (tmp_path / "parser.test.ts").touch()
+        assert diff() == [files[0], files[2], files[3]], label
+        assert diff("main") == [files[1]], label
+        assert diff("HEAD") == []
+        print(f"[OK] Router e2e + CRLF + subsystems + Git diff passed ({label}).")
+        return index_bytes
 
 
 def main() -> int:
     check_required_files()
     check_agents_md_length()
+    check_install()
     check_skills_frontmatter()
     check_tool_agnostic_main()
-    run_router_e2e([sys.executable, str(ROOT / "optional/scripts/rule-index.py")], "rule-index.py")
+    py_index = run_router_e2e([sys.executable, str(ROOT / "optional/scripts/rule-index.py")], "rule-index.py")
     if shutil.which("node"):
-        run_router_e2e(["node", str(ROOT / "optional/scripts/rule-index.mjs")], "rule-index.mjs")
+        js_index = run_router_e2e(["node", str(ROOT / "optional/scripts/rule-index.mjs")], "rule-index.mjs")
+        assert py_index == js_index, "Router index bytes differ"
     else:
         print("[SKIP] node not found; skipped rule-index.mjs runtime test.")
     print("ALL CHECKS PASSED.")

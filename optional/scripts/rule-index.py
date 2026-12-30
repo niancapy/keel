@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,7 +13,7 @@ DEFAULT_RULES_DIR = Path("docs/rules")
 DEFAULT_INDEX_FILE = Path("docs/rules/INDEX.json")
 
 
-def parse_frontmatter(text: str) -> dict:
+def parse_frontmatter(text: str, field: str) -> dict:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return {}
@@ -34,15 +35,16 @@ def parse_frontmatter(text: str) -> dict:
             key, val = line.split(":", 1)
             key = key.strip()
             val = val.strip().strip('"').strip("'")
-            if key == "paths":
+            if key == field:
                 in_paths = True
                 if val.startswith("[") and val.endswith("]"):
                     items = [x.strip().strip('"').strip("'") for x in val[1:-1].split(",") if x.strip()]
-                    meta["paths"].extend(items)
+                    meta["paths"].extend(item for item in items if item)
                     in_paths = False
             else:
                 in_paths = False
-                meta[key] = val
+                if key == "title":
+                    meta[key] = val
         elif in_paths and line.lstrip().startswith("- "):
             item = line.lstrip()[2:].strip().strip('"').strip("'")
             if item:
@@ -51,7 +53,7 @@ def parse_frontmatter(text: str) -> dict:
 
 
 def glob_to_regex(pattern: str) -> re.Pattern:
-    pattern = pattern.replace("\\", "/").lstrip("./")
+    pattern = pattern.replace("\\", "/").removeprefix("./")
     i, n = 0, len(pattern)
     out = ["^"]
     while i < n:
@@ -78,8 +80,8 @@ def glob_to_regex(pattern: str) -> re.Pattern:
 
 
 def match_path(target: str, pattern: str) -> bool:
-    norm_target = target.replace("\\", "/").lstrip("./")
-    norm_pat = pattern.replace("\\", "/").lstrip("./")
+    norm_target = target.replace("\\", "/").removeprefix("./")
+    norm_pat = pattern.replace("\\", "/").removeprefix("./")
     if "/" not in norm_pat:
         # Match against basename as well for convenient suffix patterns like *.hot.*
         if glob_to_regex(norm_pat).match(norm_target.rsplit("/", 1)[-1]):
@@ -89,28 +91,32 @@ def match_path(target: str, pattern: str) -> bool:
 
 def build_index(rules_dir: Path, root: Path) -> list[dict]:
     entries = []
-    if not rules_dir.exists():
-        return entries
-    for md in sorted(rules_dir.rglob("*.md")):
-        rel = md.resolve().relative_to(root.resolve()).as_posix()
-        meta = parse_frontmatter(md.read_text(encoding="utf-8"))
-        paths = meta.get("paths") or []
-        if not paths:
-            continue
-        entries.append(
-            {
-                "file": rel,
-                "title": meta.get("title", md.stem),
-                "paths": paths,
-            }
-        )
-    return entries
+    sources = [(rules_dir, "paths")]
+    if rules_dir.resolve() == DEFAULT_RULES_DIR.resolve():
+        sources.append((root / "docs/architecture/subsystems", "applies_to"))
+    for folder, field in sources:
+        for md in folder.rglob("*.md"):
+            if not md.is_file() or md.suffix != ".md":
+                continue
+            rel = md.resolve().relative_to(root.resolve()).as_posix()
+            meta = parse_frontmatter(md.read_text(encoding="utf-8"), field)
+            paths = meta.get("paths") or []
+            if not paths:
+                continue
+            entries.append(
+                {
+                    "file": rel,
+                    "title": meta.get("title") or md.stem,
+                    "paths": paths,
+                }
+            )
+    return sorted(entries, key=lambda entry: entry["file"])
 
 
 def cmd_write(rules_dir: Path, index_file: Path, root: Path) -> int:
     entries = build_index(rules_dir, root)
     index_file.parent.mkdir(parents=True, exist_ok=True)
-    index_file.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    index_file.write_bytes((json.dumps(entries, ensure_ascii=False, indent=2) + "\n").encode())
     print(f"Wrote {len(entries)} rule entries to {index_file}")
     return 0
 
@@ -129,9 +135,25 @@ def cmd_check(rules_dir: Path, index_file: Path, root: Path) -> int:
 
 
 def cmd_for(targets: list[str], rules_dir: Path, index_file: Path, root: Path) -> int:
-    if not targets:
-        print("Usage: rule-index.py for <path> [<path> ...]", file=sys.stderr)
+    if not targets or ("--diff" in targets and
+                       (targets[0] != "--diff" or len(targets) > 2 or
+                        (len(targets) == 2 and targets[1].startswith("-")))):
+        print("Usage: rule-index.py for <path> ... | for --diff [base-ref]", file=sys.stderr)
         return 2
+    if targets[0] == "--diff":
+        diff = ["diff", "-z", "--name-only", "--diff-filter=ACMRTUXB"]
+        commands = ([diff + [targets[1] + "...HEAD", "--"]] if len(targets) == 2 else
+                    [diff + ["--cached"], diff, ["ls-files", "-z", "--others", "--exclude-standard"]])
+        changed = set()
+        try:
+            for command in commands:
+                changed.update(subprocess.check_output(["git", *command]).decode().split("\0"))
+        except (OSError, subprocess.CalledProcessError) as error:
+            print(error, file=sys.stderr)
+            return 1
+        targets = sorted(changed - {""})
+        if not targets:
+            return 0
     if index_file.exists():
         entries = json.loads(index_file.read_text(encoding="utf-8"))
     else:
