@@ -99,7 +99,7 @@ function walkMarkdown(dir) {
     if (entry.isDirectory()) res.push(...walkMarkdown(full));
     else if (entry.isFile() && entry.name.endsWith(".md")) res.push(full);
   }
-  return res.sort();
+  return res.sort((a, b) => a.replace(/\\/g, "/").localeCompare(b.replace(/\\/g, "/")));
 }
 
 function buildIndex(rulesDir, root) {

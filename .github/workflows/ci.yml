@@ -1,4 +1,4 @@
-name: Verify Kit
+name: Verify Keel
 
 on:
   push:

@@ -1,6 +1,6 @@
-# ai-project-bootstrap-kit（`orca` 特化分支）
+# Keel（`orca` 特化分支）
 
-> 本分支是 [`main`](https://github.com/niancapy/ai-project-bootstrap-kit/tree/main) 的 **Orca 特化应用版本**（基于 ultimate 约束金字塔架构）。
+> 本分支是 [`main`](https://github.com/niancapy/keel/tree/main) 的 **Orca 特化应用版本**（基于 ultimate 约束金字塔架构）。
 > - **反馈落地流程**：共享群「脚手架使用」的实战反馈统一**先写入本 `orca` 分支**并同步各项目负责人。
 > - **向上抽象回流**：其中可抽象为工具无关、通用的改进，再提炼维护进 `main` 分支。
 
@@ -8,7 +8,7 @@
 
 把本仓库 `orca` 分支地址发给项目负责人 Bot，发送：
 
-> 阅读 `ai-project-bootstrap-kit`（`orca` 分支）的 `BOOTSTRAP_PROMPT.md`，按里面的步骤为当前仓库初始化或无损升级 Orca 版 AI 开发脚手架。
+> 阅读 `Keel`（`orca` 分支）的 `BOOTSTRAP_PROMPT.md`，按里面的步骤为当前仓库初始化或无损升级 Orca 版 AI 开发脚手架。
 
 ## 相对 `main` 的 Orca 特化增量
 

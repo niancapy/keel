@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Self-verification script for ai-project-bootstrap-kit (orca branch)."""
+"""Self-verification script for keel (orca branch)."""
 
 from __future__ import annotations
 
