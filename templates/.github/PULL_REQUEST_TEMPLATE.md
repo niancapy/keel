@@ -8,7 +8,7 @@
 - [ ] 未触碰 `docs/architecture/invariants.md` 量化护栏
 
 ## 自查清单
-- [ ] 无多余的“复述代码”废话注释、空壳封装或灌水测试
+- [ ] 无复述代码的冗余注释、空壳封装或无效测试
 - [ ] 常规开发分支未私改 `AGENTS.md` / `LESSONS.md` / `invariants.md`
 
 ## 候选错题（可选，供合入后 `compound-lessons` 统一收口）
