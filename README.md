@@ -35,7 +35,7 @@
 4. **`task-dispatch`**：工具无关的 **T0–T4 轻重分流与并行调度** Skill（直办 / 单轨快修 / 并行 Worktree / 高危立项 + 先红后绿 + 独立只读审）。
 
 ### 路由用法（包 1）
-`rule-index write` 合并索引 `docs/rules/` 的 `paths` 与 `docs/architecture/subsystems/` 的 `applies_to`。
+`rule-index write` 索引 `docs/rules/` 和 `docs/architecture/subsystems/` 中的 `paths` 或 `applies_to`。
 `rule-index for --diff [base-ref]` 按本地变更或 `<base-ref>...HEAD` 查询规则。
 
 * 老项目增量迁移会自动跳过业务代码修改，按近 60 天 `git log` 冷启动真实错题，并对历史红灯补增量检查命令。

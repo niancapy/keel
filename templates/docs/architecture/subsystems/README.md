@@ -6,7 +6,7 @@
 | :--- | :--- | :--- | :--- |
 | `<FILL: core>` | `src/core/` | `<FILL: 核心领域逻辑>` | `./core.md` |
 
-为 `core.md` 添加以下文件头后运行 `rule-index write`。`rule-index` 会跳过缺少文件头或 `applies_to` 的文档，仍可手工查阅。
+为 `core.md` 添加以下文件头后运行 `rule-index write`。未指定 `paths` 或 `applies_to` 的文档会被跳过。
 
 ```yaml
 ---

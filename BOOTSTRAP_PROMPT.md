@@ -45,7 +45,7 @@
   收到用户回复后立即进入第 3 步。
 
 ### 路由用法（包 1）
-在仓库根目录运行 `rule-index write`，将 `docs/rules/**/*.md` 的 `paths` 和 `docs/architecture/subsystems/*.md` 的 `applies_to` 合并到 `docs/rules/INDEX.json`。`check` 仅校验索引一致性。
+在仓库根目录运行 `rule-index write`，将 `docs/rules/**/*.md` 和 `docs/architecture/subsystems/*.md` 中的 `paths` 或 `applies_to` 合并到 `docs/rules/INDEX.json`。`check` 仅校验索引一致性。
 `rule-index for --diff [base-ref]` 默认查询暂存、未暂存及未跟踪文件（排除忽略项），指定基准时仅查询 `<base-ref>...HEAD`。两者均排除删除项，无变更时静默成功。
 
 ## 第 3 步：填充与无损合并核心模板

@@ -98,16 +98,16 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
         rules_dir.mkdir(parents=True)
         shutil.copy(ROOT / "templates/docs/rules/test-standards.md", rules_dir / "test-standards.md")
         (rules_dir / "hot-path.md").write_text(
-            "---\ntitle: Hot Path Guard\npaths:\n  - '*.hot.*'\n---\n# Hot path\n",
+            "---\ntitle: Hot Path Guard\napplies_to:\n  - '*.hot.*'\n---\n# Hot path\n",
             encoding="utf-8",
         )
 
         subs = tmp_path / "docs/architecture/subsystems"
         subs.mkdir(parents=True)
         (subs / "README.md").write_bytes(b"# No metadata\n")
-        (subs / "legacy.md").write_bytes(b"---\npaths: ['**']\n---\n")
-        (subs / "Core.md").write_bytes(b"---\r\napplies_to:\r\n  - 'core/**'\r\n---\r\n")
-        (subs / "api.md").write_bytes(b"---\napplies_to: ['api/**']\n---\n")
+        (subs / "legacy.md").write_bytes(b"---\ntitle: Legacy\n---\n")
+        (subs / "Core.md").write_bytes(b"---\r\napplies_to:\r\n  - 'core/**'\r\npaths: [core/**, common/**]\r\n---\r\n")
+        (subs / "api.md").write_bytes(b"---\npaths: ['api/**']\n---\n")
         # 1. write
         subprocess.run(cmd_prefix + ["write"], cwd=tmp_path, check=True, capture_output=True, text=True)
         # 2. check (LF)
@@ -135,7 +135,9 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
             text=True,
         )
         assert "hot-path.md" in r2.stdout, f"{label}: failed to match hot-path.md: {r2.stdout}"
-        files = [entry["file"] for entry in json.loads(idx.read_bytes())]
+        entries = json.loads(idx.read_bytes())
+        files = [entry["file"] for entry in entries]
+        assert entries[0]["paths"] == ["core/**", "common/**"], label
         assert files == ["docs/architecture/subsystems/Core.md", "docs/architecture/subsystems/api.md",
                          "docs/rules/hot-path.md", "docs/rules/test-standards.md"], files
 

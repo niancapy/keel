@@ -12,7 +12,7 @@ from pathlib import Path
 DEFAULT_RULES_DIR = Path("docs/rules")
 
 
-def parse_frontmatter(text: str, field: str) -> dict:
+def parse_frontmatter(text: str) -> dict:
     lines = text.splitlines()
     if not lines or lines[0].strip() != "---":
         return {}
@@ -34,7 +34,7 @@ def parse_frontmatter(text: str, field: str) -> dict:
             key, val = line.split(":", 1)
             key = key.strip()
             val = val.strip().strip('"').strip("'")
-            if key == field:
+            if key in ("paths", "applies_to"):
                 in_paths = True
                 if val.startswith("[") and val.endswith("]"):
                     items = [x.strip().strip('"').strip("'") for x in val[1:-1].split(",") if x.strip()]
@@ -48,6 +48,7 @@ def parse_frontmatter(text: str, field: str) -> dict:
             item = line.lstrip()[2:].strip().strip('"').strip("'")
             if item:
                 meta["paths"].append(item)
+    meta["paths"] = list(dict.fromkeys(meta["paths"]))
     return meta
 
 
@@ -90,15 +91,15 @@ def match_path(target: str, pattern: str) -> bool:
 
 def build_index(rules_dir: Path, root: Path) -> list[dict]:
     entries = []
-    sources = [(rules_dir, "paths")]
+    sources = [rules_dir]
     if rules_dir.resolve() == DEFAULT_RULES_DIR.resolve():
-        sources.append((root / "docs/architecture/subsystems", "applies_to"))
-    for folder, field in sources:
+        sources.append(root / "docs/architecture/subsystems")
+    for folder in sources:
         for md in folder.rglob("*.md"):
             if not md.is_file():
                 continue
             rel = md.resolve().relative_to(root.resolve()).as_posix()
-            meta = parse_frontmatter(md.read_text(encoding="utf-8"), field)
+            meta = parse_frontmatter(md.read_text(encoding="utf-8"))
             paths = meta.get("paths") or []
             if not paths:
                 continue

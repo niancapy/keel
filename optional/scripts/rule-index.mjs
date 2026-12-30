@@ -8,7 +8,7 @@ import path from "node:path";
 
 const DEFAULT_RULES_DIR = "docs/rules";
 
-function parseFrontmatter(text, field) {
+function parseFrontmatter(text) {
   const lines = text.split(/\r?\n/);
   if (!lines.length || lines[0].trim() !== "---") return {};
   let endIdx = -1;
@@ -29,7 +29,7 @@ function parseFrontmatter(text, field) {
     if (kv) {
       const key = kv[1].trim();
       const val = kv[2].trim().replace(/^["']|["']$/g, "");
-      if (key === field) {
+      if (key === "paths" || key === "applies_to") {
         inPaths = true;
         if (val.startsWith("[") && val.endsWith("]")) {
           const items = val
@@ -49,6 +49,7 @@ function parseFrontmatter(text, field) {
       if (item) meta.paths.push(item);
     }
   }
+  meta.paths = [...new Set(meta.paths)];
   return meta;
 }
 
@@ -105,14 +106,14 @@ function walkMarkdown(dir) {
 
 function buildIndex(rulesDir, root) {
   const entries = [];
-  const sources = [[rulesDir, "paths"]];
+  const sources = [rulesDir];
   if (path.resolve(rulesDir) === path.resolve(DEFAULT_RULES_DIR)) {
-    sources.push(["docs/architecture/subsystems", "applies_to"]);
+    sources.push("docs/architecture/subsystems");
   }
-  for (const [dir, field] of sources) {
+  for (const dir of sources) {
     for (const file of walkMarkdown(dir)) {
       const rel = path.relative(root, file).replace(/\\/g, "/");
-      const meta = parseFrontmatter(fs.readFileSync(file, "utf8"), field);
+      const meta = parseFrontmatter(fs.readFileSync(file, "utf8"));
       if (!meta.paths || !meta.paths.length) continue;
       entries.push({
         file: rel,
