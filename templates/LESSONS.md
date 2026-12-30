@@ -9,4 +9,4 @@
 - **定期清理**：切换主力模型或条目超过 60 天未再触发时，评估删除。
 
 ## 活跃条目
-<!-- 格式：- [Seen: 1x | YYYY-MM-DD] 现象 → 根因 → 规避方式（计划下沉目标：Lint / Type / Test / Invariant） -->
+<!-- 格式：- [Seen: 1x | YYYY-MM-DD] 现象 → 根因 → 规避方式（计划下沉目标：Lint / Type / Test / Invariant）；YYYY-MM-DD 为最后触发日期，Seen 累加时更新 -->

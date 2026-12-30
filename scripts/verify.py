@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -59,7 +60,7 @@ def check_agents_md_length() -> None:
 def check_install() -> None:
     packs = ("rule-index", "compound-lessons", "repo-hygiene", "task-dispatch")
     prompt = (ROOT / "BOOTSTRAP_PROMPT.md").read_text(encoding="utf-8")
-    for marker in (*packs, "确认卡", "OK"):
+    for marker in ("确认卡", "OK"):
         assert marker in prompt, f"BOOTSTRAP_PROMPT.md missing {marker}"
     for number, pack in enumerate(packs, 1):
         assert f"] {number}. {pack}" in prompt, f"Missing card option {pack}"
@@ -73,22 +74,26 @@ def check_skills_frontmatter() -> None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         lines = text.splitlines()
         assert lines and lines[0].strip() == "---", f"{rel} missing opening frontmatter ---"
-        assert "---" in lines[1:10], f"{rel} missing closing frontmatter ---"
-        fm = "\n".join(lines[1:10])
+        end_idx = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
+        assert end_idx is not None, f"{rel} missing closing frontmatter ---"
+        fm = "\n".join(lines[1:end_idx])
         assert "name:" in fm and "description:" in fm, f"{rel} missing name/description in frontmatter"
         print(f"[OK] Skill frontmatter valid: {rel}")
+
 
 def check_tool_agnostic_main() -> None:
     for p in [
         *(ROOT / "templates").rglob("*"),
         ROOT / "BOOTSTRAP_PROMPT.md",
+        ROOT / "README.md",
         *(ROOT / "optional/skills").rglob("*.md"),
+        *(ROOT / "optional/scripts").rglob("*"),
     ]:
         if p.is_file() and p.name != "LICENSE":
             lower = p.read_text(encoding="utf-8").lower()
             for word in ("orca", "antigravity"):
                 assert word not in lower, f"Platform-specific word '{word}' found in {p.relative_to(ROOT)}"
-    print("[OK] Main branch templates are platform-agnostic.")
+    print("[OK] Main branch templates, scripts, and docs are platform-agnostic.")
 
 
 def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
@@ -107,7 +112,20 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
         (subs / "README.md").write_bytes(b"# No metadata\n")
         (subs / "legacy.md").write_bytes(b"---\ntitle: Legacy\n---\n")
         (subs / "Core.md").write_bytes(b"---\r\napplies_to:\r\n  - 'core/**'\r\npaths: [core/**, common/**]\r\n---\r\n")
-        (subs / "api.md").write_bytes(b"---\npaths: ['api/**']\n---\n")
+        (subs / "api.md").write_bytes(b'---\ntitle: "foo \'bar\'"\npaths: [\'api/**\']\n---\n')
+        # Symlinks (file and directory) must be skipped by both scripts
+        os.symlink(rules_dir / "hot-path.md", rules_dir / "link-rule.md")
+        os.symlink(subs, rules_dir / "link-dir")
+        # 0. --rules-dir DIR without subcommand must exit non-zero and print Usage
+        r_missing = subprocess.run(
+            cmd_prefix + ["--rules-dir", str(rules_dir)],
+            cwd=tmp_path,
+            capture_output=True,
+            text=True,
+        )
+        assert r_missing.returncode != 0 and "Usage:" in r_missing.stderr, (
+            f"{label}: expected Usage on missing subcommand, got {r_missing.returncode}, {r_missing.stderr!r}"
+        )
         # 1. write
         subprocess.run(cmd_prefix + ["write"], cwd=tmp_path, check=True, capture_output=True, text=True)
         # 2. check (LF)
@@ -138,6 +156,7 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
         entries = json.loads(idx.read_bytes())
         files = [entry["file"] for entry in entries]
         assert entries[0]["paths"] == ["core/**", "common/**"], label
+        assert entries[1]["title"] == "foo 'bar'", f"{label}: nested quote title mismatch: {entries[1]}"
         assert files == ["docs/architecture/subsystems/Core.md", "docs/architecture/subsystems/api.md",
                          "docs/rules/hot-path.md", "docs/rules/test-standards.md"], files
 
@@ -168,10 +187,15 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
         git("add", "core")
         (tmp_path / "engine.hot.rs").write_bytes(b"after")
         (tmp_path / "parser.test.ts").touch()
+        # Staged then deleted from working tree must be excluded from default for --diff
+        staged_del = tmp_path / "api/staged-del.rs"
+        staged_del.touch()
+        git("add", "api/staged-del.rs")
+        staged_del.unlink()
         assert diff() == [files[0], files[2], files[3]], label
         assert diff("main") == [files[1]], label
         assert diff("HEAD") == []
-        print(f"[OK] Router e2e + CRLF + subsystems + Git diff passed ({label}).")
+        print(f"[OK] Router e2e + CRLF + subsystems + Git diff + 4 edge cases passed ({label}).")
         return index_bytes
 
 

@@ -6,7 +6,7 @@
 
 ### 初始化
 
-将本仓库克隆到目标项目旁的临时目录（或直接把仓库地址发给正在目标项目工作的 Agent），发送：
+将本仓库克隆到目标项目旁的临时目录 `keel/`（或把仓库地址发给正在目标项目工作的 Agent，让其先克隆到临时目录 `keel/`），再发送：
 
 > 阅读 `keel/BOOTSTRAP_PROMPT.md`，按里面的步骤为当前仓库初始化 AI 开发脚手架。
 
@@ -24,8 +24,8 @@
 
 - **`rule-index` + `subsystems/README.md`**：零依赖规则路由脚本（Node.js / Python 二选一）与子系统索引。`rule-index write` 扫描 `docs/rules/` 和 `docs/architecture/subsystems/` 中的 `paths` / `applies_to`，`rule-index for --diff [base-ref]` 按变更文件查对应规则。
 - **`compound-lessons`**：收口复盘 Skill，将高频或高危错题转为 Lint/类型/测试检查，并清理过期条目。
-- **`repo-hygiene`**：周期维护 Skill，用于工具链提速、修复不稳定测试、清理冗余代码和性能排查。
-- **`task-dispatch`**：按任务复杂度（T0–T4）决定直办、单轨修改、并行 worktree 还是先出方案。
+- **`repo-hygiene`**：周期维护 Skill，用于工具链提速、整理测试、清理冗余代码和性能排查。
+- **`task-dispatch`**：按任务复杂度（T0–T4）决定直办、单分支修改、并行 worktree 还是先出方案。
 
 ## 仓库结构
 

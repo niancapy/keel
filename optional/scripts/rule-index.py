@@ -4,12 +4,24 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
 
 DEFAULT_RULES_DIR = Path("docs/rules")
+
+
+def strip_quotes(val: str) -> str:
+    s = val.strip()
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in ('"', "'"):
+        return s[1:-1]
+    return s
+
+
+def normalize_path(p: str) -> str:
+    return p.replace("\\", "/").removeprefix("./")
 
 
 def parse_frontmatter(text: str) -> dict:
@@ -33,11 +45,11 @@ def parse_frontmatter(text: str) -> dict:
         if re.match(r"^[a-zA-Z0-9_-]+\s*:", line):
             key, val = line.split(":", 1)
             key = key.strip()
-            val = val.strip().strip('"').strip("'")
+            val = strip_quotes(val)
             if key in ("paths", "applies_to"):
                 in_paths = True
                 if val.startswith("[") and val.endswith("]"):
-                    items = [x.strip().strip('"').strip("'") for x in val[1:-1].split(",") if x.strip()]
+                    items = [strip_quotes(x) for x in val[1:-1].split(",") if x.strip()]
                     meta["paths"].extend(item for item in items if item)
                     in_paths = False
             else:
@@ -45,7 +57,7 @@ def parse_frontmatter(text: str) -> dict:
                 if key == "title":
                     meta[key] = val
         elif in_paths and line.lstrip().startswith("- "):
-            item = line.lstrip()[2:].strip().strip('"').strip("'")
+            item = strip_quotes(line.lstrip()[2:])
             if item:
                 meta["paths"].append(item)
     meta["paths"] = list(dict.fromkeys(meta["paths"]))
@@ -53,7 +65,6 @@ def parse_frontmatter(text: str) -> dict:
 
 
 def glob_to_regex(pattern: str) -> re.Pattern:
-    pattern = pattern.replace("\\", "/").removeprefix("./")
     i, n = 0, len(pattern)
     out = ["^"]
     while i < n:
@@ -80,13 +91,27 @@ def glob_to_regex(pattern: str) -> re.Pattern:
 
 
 def match_path(target: str, pattern: str) -> bool:
-    norm_target = target.replace("\\", "/").removeprefix("./")
-    norm_pat = pattern.replace("\\", "/").removeprefix("./")
-    if "/" not in norm_pat:
-        # Match against basename as well for convenient suffix patterns like *.hot.*
-        if glob_to_regex(norm_pat).match(norm_target.rsplit("/", 1)[-1]):
-            return True
-    return bool(glob_to_regex(norm_pat).match(norm_target))
+    norm_target = normalize_path(target)
+    norm_pat = normalize_path(pattern)
+    regex = glob_to_regex(norm_pat)
+    if "/" not in norm_pat and regex.match(norm_target.rsplit("/", 1)[-1]):
+        return True
+    return bool(regex.match(norm_target))
+
+
+def walk_markdown(folder: Path) -> list[Path]:
+    if not folder.exists() or folder.is_symlink():
+        return []
+    res: list[Path] = []
+    for entry in os.scandir(folder):
+        if entry.is_symlink():
+            continue
+        p = Path(entry.path)
+        if entry.is_dir(follow_symlinks=False):
+            res.extend(walk_markdown(p))
+        elif entry.is_file(follow_symlinks=False) and entry.name.endswith(".md"):
+            res.append(p)
+    return res
 
 
 def build_index(rules_dir: Path, root: Path) -> list[dict]:
@@ -95,10 +120,8 @@ def build_index(rules_dir: Path, root: Path) -> list[dict]:
     if rules_dir.resolve() == DEFAULT_RULES_DIR.resolve():
         sources.append(root / "docs/architecture/subsystems")
     for folder in sources:
-        for md in folder.rglob("*.md"):
-            if not md.is_file():
-                continue
-            rel = md.resolve().relative_to(root.resolve()).as_posix()
+        for md in walk_markdown(folder):
+            rel = Path(os.path.relpath(md, root)).as_posix()
             meta = parse_frontmatter(md.read_text(encoding="utf-8"))
             paths = meta.get("paths") or []
             if not paths:
@@ -142,7 +165,8 @@ def cmd_for(targets: list[str], rules_dir: Path, index_file: Path, root: Path) -
         return 2
     if targets[0] == "--diff":
         diff = ["diff", "-z", "--name-only", "--diff-filter=ACMRTUXB"]
-        commands = ([diff + [targets[1] + "...HEAD", "--"]] if len(targets) == 2 else
+        has_base = len(targets) == 2
+        commands = ([diff + [targets[1] + "...HEAD", "--"]] if has_base else
                     [diff + ["--cached"], diff, ["ls-files", "-z", "--others", "--exclude-standard"]])
         changed = set()
         try:
@@ -152,6 +176,8 @@ def cmd_for(targets: list[str], rules_dir: Path, index_file: Path, root: Path) -
             print(error, file=sys.stderr)
             return 1
         targets = sorted(changed - {""})
+        if not has_base:
+            targets = [f for f in targets if (root / f).exists()]
         if not targets:
             return 0
     if index_file.exists():
@@ -159,13 +185,10 @@ def cmd_for(targets: list[str], rules_dir: Path, index_file: Path, root: Path) -
     else:
         entries = build_index(rules_dir, root)
 
-    matched = []
-    seen = set()
-    for entry in entries:
-        if any(match_path(t, p) for t in targets for p in entry["paths"]):
-            if entry["file"] not in seen:
-                seen.add(entry["file"])
-                matched.append(entry)
+    matched = [
+        entry for entry in entries
+        if any(match_path(t, p) for t in targets for p in entry["paths"])
+    ]
 
     if not matched:
         print("No matching rules.")
@@ -180,7 +203,7 @@ def main(argv: list[str]) -> int:
     rules_dir = DEFAULT_RULES_DIR
 
     args = list(argv)
-    if len(args) >= 3 and args[0] == "--rules-dir":
+    if len(args) >= 2 and args[0] == "--rules-dir":
         rules_dir = Path(args[1])
         args = args[2:]
     index_file = rules_dir / "INDEX.json"
