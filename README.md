@@ -1,4 +1,4 @@
-# ai-project-bootstrap-kit
+# Keel
 
 一套**工具无关、极简起步、痛点驱动演进**的 AI 研发项目脚手架启动包，适用于任意 Coding Agent（Codex、Cursor、Windsurf、OpenCode、Antigravity、GitHub Copilot、Gemini CLI 等），单 Agent 或多分支并行皆适用。
 
@@ -18,7 +18,7 @@
 
 把本仓库克隆/下载到目标项目旁的临时目录（或直接把本仓库地址发给正在目标项目工作的 Agent），发送：
 
-> 阅读 `ai-project-bootstrap-kit/BOOTSTRAP_PROMPT.md`，按里面的步骤为当前仓库初始化 AI 开发脚手架。
+> 阅读 `keel/BOOTSTRAP_PROMPT.md`，按里面的步骤为当前仓库初始化 AI 开发脚手架。
 
 * 默认安装**精简版**（核心文档 + PR 模板，不给小项目加负担）；
 * 大型项目或 Monorepo 可追加一句「启用进阶模式」（附加路径路由脚本、子系统索引与周期维护 Skill）；
@@ -26,7 +26,7 @@
 
 ### 方式 2：给已装旧版脚手架的项目增量升级
 
-> 对照 `ai-project-bootstrap-kit/BOOTSTRAP_PROMPT.md` 将当前仓库已有脚手架无损增量补齐到最新版（保留已有定制规则、不改业务代码、不 commit/push），完成后清理临时目录并汇报差异。
+> 对照 `keel/BOOTSTRAP_PROMPT.md` 将当前仓库已有脚手架无损增量补齐到最新版（保留已有定制规则、不改业务代码、不 commit/push），完成后清理临时目录并汇报差异。
 
 ## 仓库结构
 

@@ -1,4 +1,4 @@
-# BOOTSTRAP_PROMPT.md（AI 研发脚手架 5 步初始化 SOP）
+# BOOTSTRAP_PROMPT.md（Keel 5 步初始化 SOP）
 
 > 将本文件发给任意 Coding Agent，即可为目标仓库完成**冷启动极瘦、痛点驱动、无损增量**的 AI 研发脚手架初始化或升级。
 
