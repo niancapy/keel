@@ -1,6 +1,6 @@
 # ai-project-bootstrap-kit（`orca` 特化分支）
 
-> 本分支是 [`main`](https://github.com/niancapy/ai-project-bootstrap-kit/tree/main) 的 **Orca 特化应用版本**。
+> 本分支是 [`main`](https://github.com/niancapy/ai-project-bootstrap-kit/tree/main) 的 **Orca 特化应用版本**（基于 ultimate 约束金字塔架构）。
 > - **反馈落地流程**：共享群「脚手架使用」的实战反馈统一**先写入本 `orca` 分支**并同步各项目负责人。
 > - **向上抽象回流**：其中可抽象为工具无关、通用的改进，再提炼维护进 `main` 分支。
 
@@ -12,9 +12,9 @@
 
 ## 相对 `main` 的 Orca 特化增量
 
-1. `templates/AGENTS.md`（仍 ≤ 60 行）：明确 **Antigravity 主控统筹 + Codex 隔离 worktree 施工 + 独立 Review Worker 盲审** 分工。
-2. `templates/docs/rules/orca-orchestration.md`（按需加载）：沉淀 Orca 多 Worker 并行防呆契约（零重叠文件边界、实现 Worker 禁改 `LESSONS.md`、合入前强制独立审阅、收口统一执行 `compound-lessons`、并发与反馈群闭环）。
-3. `BOOTSTRAP_PROMPT.md`：补充 Orca 初始化与双分支同步约定。
+1. `templates/AGENTS.md`（≤ 60 行）：融合约束金字塔（0-Token 优先、文件名即规则、拒绝废话注释）与 **Antigravity 主控统筹 + Codex 隔离 worktree 施工 + 独立 Review Worker 盲审 + 收口复盘**。
+2. `templates/docs/rules/orca-orchestration.md`（YAML frontmatter 按需路由）：沉淀 Orca 多 Worker 并行防呆契约（零重叠文件边界、常规实现 Worker 只读共享规范、独立盲审、合入收口执行 `compound-lessons` / `repo-hygiene`、并发控制与「脚手架使用」群反馈闭环）。
+3. `BOOTSTRAP_PROMPT.md`：补充 Orca 初始化、无损升级与双分支同步约定。
 
 ## 本地自检
 
