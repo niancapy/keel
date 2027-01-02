@@ -23,12 +23,12 @@
 - `*.gen.*`：工具生成文件，禁止手动编辑。
 
 ## 5. 分工与合入
-宿主有多智能体编排器时，调度以宿主为准，仍须遵守以下分工与合入前后检查。
+宿主有多智能体编排器时，调度以宿主为准，仍须遵守以下分工与合入前后检查。确定性检查优先交给脚本，模型只做语义判断。
 
 - **Worker（执行轨）** 对 `AGENTS.md`、`LESSONS.md`、`invariants.md` 只读，回传实跑命令、结果与候选错题。
 - **Coordinator（主控/维护者）** 在并行派发前冻结公共契约，负责安排独立审阅与合入后收尾。
 - **Pre-Merge Gate**：T2 及以上（完整功能、并行任务或高风险改动）须由独立审阅者按 `REVIEW.md` 只读审查，并通过全量验证。无云端 CI 时由 Coordinator 在本地跑全量。
-- **Post-Merge Gate**：每次功能或一批并行分支合入后，Coordinator 运行 `keel-check` 或检查 `.keel/receipts/`，在 `LESSONS.md` 新增错题或累加 Seen，架构变化时更新 `invariants.md`，清理已合入且干净的 `agent/` 工作树和已处理的回执。
+- **Post-Merge Gate**：每次功能或一批并行分支合入后，Coordinator 运行 `keel-check`，核对 `.keel/receipts/`，按根因归并错题，在 `LESSONS.md` 新增或累加 Seen，架构变化时更新 `invariants.md`。只清理已合入且干净、末次提交已满 24 小时的 `agent/` 工作树和已合入并处理完的回执。
 
 ## 6. 按需查阅（不要全量加载）
 - 项目目标、量化护栏与架构红线：`docs/architecture/invariants.md`

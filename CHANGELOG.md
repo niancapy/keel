@@ -5,6 +5,10 @@
 - 明确 Worker 与 Coordinator 分工、宿主调度边界及合入前后检查。无云端 CI 时在本地全量验证。
 - 方案拆为 T2/T3 轻量卡和 T4 裁决单，本地直合用 `.keel/receipts/<branch>.md` 回传，收尾后清理。
 - 新增可选的 `keel-check`（Python / Node.js），只读检查工作树、回执与修复记录、架构漂移和文档健康。
+- 新增初始化与升级脚本 `scripts/keel-init.py`。`probe` 只读探查，`apply` 安装时不覆盖已有文件。脚本留在 Keel 仓库。
+- Python 和 Node.js 版 `keel-check` 仅将干净、满 24 小时且未锁定的 `agent/` 工作树列为清理候选。
+- 两版 `keel-check` 加强对 `AGENTS.md` 失效路径、残留 `<FILL` 和 `LESSONS.md` 畸形条目的检查，新增 `--candidates` 提取候选错题。
+- 精简 `BOOTSTRAP_PROMPT.md`、`README.md` 和三个 Skill，优先调用脚本，保留需人工判断的要点。
 
 ## v2.0
 

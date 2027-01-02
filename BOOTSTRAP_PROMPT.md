@@ -1,73 +1,53 @@
-# BOOTSTRAP_PROMPT.md
+# 初始化或升级 Keel
 
-按以下步骤为当前仓库初始化或增量升级 Keel 脚手架。
+在目标仓库根目录运行下列命令，`--root .` 指向目标仓库。`keel/` 是 Keel 临时副本的路径，若放在别处，只替换该前缀。只处理脚手架，不改业务代码，不自动提交或推送，不另建语言专用 CI。
 
-## 基本原则
-- 已有 Linter、Formatter、Typecheck 或 CI 能自动检查的规则，不重复写进 `AGENTS.md` 或 `LESSONS.md`。
-- 不修改业务代码，不自动 `git commit` 或 `git push`。
-- Keel 不绑定语言栈。语言专用的 `ci.yml` 由工程初始化工具或项目自行配置。
-- `AGENTS.md` 中 `*.hot.*` / `*.contract.*` / `*.gen.*` 仅保留当前项目真实用到的后缀，其余直接删掉。
+## 1. 只读探查
 
----
+```bash
+python3 keel/scripts/keel-init.py probe --root .
+```
 
-## 第 1 步：只读探查目标仓库
-1. 检查语言栈、包管理器与现有的构建、Lint、Typecheck、测试命令（如 `package.json`、`Cargo.toml`、`pyproject.toml`、`Makefile`、`.github/workflows/`）。
-2. 检查 `AGENTS.md`、`LICENSE`、`LESSONS.md`、`REVIEW.md` 和 `docs/`，判断是全新初始化还是增量升级，记录其他工具的规则入口供第 3 步合并。
-3. 存量项目查看近 60 天（或最近 40 条）提交（如 `git log -n 40 --oneline`），提取高频修复领域作为 `LESSONS.md` 的初始素材；若历史静态检查存在红灯，准备仅检查变更文件的增量命令。
+对照仓内配置核对栈、包管理器、CI、构建和检查命令，确认可用运行时、已有规则入口、技能目录、版本与已装包。修复频次只用于定位待复核的提交。
 
-## 第 2 步：确定安装组合
+## 2. 确认卡
 
-安装由默认底座和 5 个可选包组成。
-- **默认底座（必装）**：`templates/` 下的 `LICENSE`（MITNC-1.1）、`AGENTS.md`、`LESSONS.md`、`REVIEW.md`、`docs/architecture/invariants.md`、`docs/plans/TEMPLATE.md`、`docs/rules/test-standards.md`、`.github/PULL_REQUEST_TEMPLATE.md`。
-- **可选包（`optional/`）**：
-  1. `rule-index`：按主语言栈二选一复制 `optional/scripts/rule-index.mjs` 或 `rule-index.py` 到 `scripts/`，并安装 `templates/docs/architecture/subsystems/README.md`。
-  2. `compound-lessons`：复制 `optional/skills/compound-lessons/SKILL.md` 到项目 Skills 目录（默认 `.agents/skills/`，已有规范目录则沿用）。
-  3. `repo-hygiene`：复制 `optional/skills/repo-hygiene/SKILL.md` 到项目 Skills 目录。
-  4. `task-dispatch`：复制 `optional/skills/task-dispatch/SKILL.md` 到项目 Skills 目录。
-  5. `keel-check`：按可用运行时将 `optional/scripts/keel-check.py` 或 `keel-check.mjs` 复制到 `scripts/`，只读检查合入后的待办项。
+用户已指定组合时直接执行。否则按探查结果调整以下勾选，一次发出整张卡，收到回复再写文件。升级时列出已有包，保留已有选择与定制。
 
-### 选择方式（不追问多轮）
-- **用户已指定模式**（如「只装底座」「全装」「底座 + task-dispatch」）：直接进入第 3 步（全装含全部可选包）。
-- **用户未指定模式**：先不写文件，根据第 1 步探测结果发 1 屏确认卡（大型/Monorepo 预选 1–5，常规项目预选 2、4，极小项目可全不选）。
+> **仓库** `<栈 / 规模 / Lint 与 CI / 新装或升级 / 运行时 / 技能目录>`
+>
+> **底座** 8 个文件，含 MITNC-1.1 许可证。已有文件跳过。
+>
+> - [ ] 1. rule-index + subsystems（按路径查规则，附子系统索引说明）
+> - [x] 2. compound-lessons（归并错题，补自动化检查）
+> - [ ] 3. repo-hygiene（按需维护）
+> - [x] 4. task-dispatch（任务分级与并行边界）
+> - [ ] 5. keel-check（只读检查合入后的待办）
+>
+> 回复 **`OK`** 使用勾选项，也可回复「只装底座」「全装」「加 3」或「只要 4」。
 
-  > **已探测仓库**：`<语言栈 / 规模 / 现有 Linter & CI / 新装或增量升级>`
-  >
-  > **默认底座**：上述 8 个基础模板文件（必装）
-  >
-  > **可选包（已按仓库情况预选）**：
-  > - `[ ] 1. rule-index + subsystems`（规则路径路由与子系统索引）
-  > - `[x] 2. compound-lessons`（错题收口与规则下沉）
-  > - `[ ] 3. repo-hygiene`（周期维护与清理）
-  > - `[x] 4. task-dispatch`（T0–T4 任务分流与并行调度）
-  > - `[ ] 5. keel-check`（只读检查工作树、回执、架构与文档）
-  >
-  > 回复 **`OK`** 按推荐安装，或回复 **`只装底座`** / **`全装`** / **`加 3`** / **`只要 4`** 调整。
+## 3. 补齐文件
 
-  收到回复后立即进入第 3 步。
+以下示例使用常规项目的推荐组合。将 `--packs` 换成确认的编号、`none` 或 `all`，将 `--runtime` 设为 `py` 或 `node`。沿用其他技能目录时加 `--skills-dir 仓内相对路径`。
 
-### 路由用法（包 1）
-在仓库根目录运行 `rule-index write`，扫描 `docs/rules/**/*.md` 和 `docs/architecture/subsystems/**/*.md` 中的 `paths` 或 `applies_to` 生成 `docs/rules/INDEX.json`；`check` 校验索引一致性。仅使用默认 `--rules-dir` 时会扫描 `subsystems`，`for` 在 `INDEX.json` 存在时直接读取索引。
-`rule-index for --diff [base-ref]` 默认查询暂存、未暂存及未跟踪文件（排除忽略项），指定基准时查询 `<base-ref>...HEAD`；两者均排除已删除文件，无变更时静默成功。
+```bash
+python3 keel/scripts/keel-init.py apply --root . --packs 2,4 --runtime py
+```
 
-## 第 3 步：填充与合并模板
-- **入口统一**：将其他入口的有效规则合并到 `AGENTS.md`，更新仓内引用。需兼容的入口只保留指向该文件的链接。
-- **可选 Skill**：保留 `<包名>/SKILL.md` 路径，在 `AGENTS.md` 中仅列已安装技能的路径与触发时机。
-- **`LICENSE`**：使用 `templates/LICENSE`（MITNC-1.1，`Copyright (c) 2026 Nian`），若仓库已有 `package.json` / `pyproject.toml` / `Cargo.toml` 或 `README` 中的协议声明则同步更新。
-- **`AGENTS.md`**：填入实测可用的环境、构建、静态检查与测试命令；删掉不用的文件名后缀；安装包 1 时将 `AGENTS.md`、`docs/architecture/subsystems/README.md` 中的 `rule-index` 替换为实际命令（`node scripts/rule-index.mjs` 或 `python3 scripts/rule-index.py`），未装包 1 时去掉路由命令。细则放到 `docs/architecture/invariants.md`，篇幅上限见第 4 步。
-- **`docs/architecture/invariants.md`**：从 `README`、构建脚本和 CI 提取首要目标与基线指标（如全量测试/构建耗时）；测不到的留 `<FILL>`，不编造数字。架构不变量只写静态检查拦不住的唯一真源（SSOT）与依赖方向。
-- **方案与验证**：保留 `docs/plans/TEMPLATE.md` 的 T2/T3 轻量卡和 T4 完整裁决单，按项目语言调整 `test-standards.md` 示例。
-- **本地直合**：无云端 CI 时，Coordinator 在合入前本地跑全量验证。Worker 或 Coordinator 可将回执放在主工作树的 `.keel/receipts/<branch>.md`（分支名中的 `/` 换成 `-`），合入后按 `AGENTS.md` 收尾，处理完再删除。
-- **`LESSONS.md`**：新项目留空；老项目从近 60 天（或最近 40 条）提交的真实修复记录中提炼 ≤ 5 条高频问题，不编造。
-- **增量升级**：按 `CHANGELOG.md` 的「下游增量升级 Diff 检查清单」核对上游差异与本地覆盖，保留用户已定制的红线与架构说明，完成后核对并更新 `<!-- keel-template: v2.0 -->` 标记；若发现 `AGENTS.md` / `LESSONS.md` 中有已被 Linter 覆盖或已过时的条目，不静默删除，列到第 5 步交由用户确认。
+核对 `created`、`skipped` 和替换摘要。安装器不复制到项目中，只为新建的入口和子系统说明填入已选命令与技能路径。
 
-## 第 4 步：验证与清理
-1. 检查 `AGENTS.md` 满足总行数 ≤ 60 行、按 Unicode 字符计 ≤ 3000（建议 ≤ 2000，超过时提示），且文中引用的路径与命令均真实存在。
-2. 若安装了包 1，运行实际路由命令（`node scripts/rule-index.mjs` 或 `python3 scripts/rule-index.py`）的 `write`、`check` 与 `for --diff` 确认可用。
-3. 若安装了包 5，将入口中的 `keel-check` 换成实际命令（`python3 scripts/keel-check.py` 或 `node scripts/keel-check.mjs`）并运行。未安装时去掉该命令，保留手动检查回执的说明。
-4. 若本仓库是克隆到临时目录的，清理该临时目录。
+## 4. 合并项目规则
 
-## 第 5 步：汇报结果
-简明列出：
-1. 新增、更新、跳过的文件清单及关键差异；
-2. 探测到的校验命令与仍需人工补填的 `<FILL>` 项；
-3. （增量升级时）建议转为 Linter 规则或清理的过时条目。
+- **升级时**按 `keel/CHANGELOG.md` 的「下游增量升级 Diff 检查清单」，沿实际安装路径比较旧底稿、上游新版和本地定制。无底稿时逐项核对。保留本地命令、红线、架构约束与真实错题，冲突或疑似过时的规则交用户确认。协议声明有差异时保留原文并报告。新装许可证使用 MITNC-1.1，保留 `Copyright (c) 2026 Nian`。
+- **合并入口时**将已有 `CLAUDE.md`、`GEMINI.md` 等的有效规则合入 `AGENTS.md`，更新引用。确认无遗漏后，需兼容的旧入口只留链接，不新建。仅列实际文件后缀、已装脚本和技能触发时机。未装检查器也保留 Post-Merge 手动检查。
+- **验证命令**实跑后再填写。有历史失败时记录基线和可用的增量检查。按项目调整测试示例，保留 T2/T3 轻量卡和 T4 裁决单。
+- **架构约束**以 README、源码、CI 和实测为据。在 `docs/architecture/invariants.md` 写明项目目标、唯一真源、依赖方向和量化护栏。测不到就留 `<FILL>`，不编造指标。工具能拦截的规则不重复写。
+- **错题**取自最近 40 次提交中的 `fix:` 和 `fix(scope):`。复核差异，按根因归并，最多写入 `LESSONS.md` 5 条高频问题。没有证据就留空。
+
+## 5. 验证与交付
+
+1. 先按 `AGENTS.md` 运行已装的 `keel-check`。未装则临时运行 `python3 keel/optional/scripts/keel-check.py --root .`，无需安装包 5。
+2. 按报告复核断链、占位、错题、回执、工作树和架构变化。入口篇幅按脚本结果判断，最多 60 行、3000 个 Unicode 字符，超过 2000 提醒。清理项只列建议。
+3. 实跑项目验证。已装包 1 时，用入口里的路由命令依次执行 `write`、`check`、`for --diff`，核对索引和命中结果。
+4. 升级核对通过后更新 `<!-- keel-template: v2.0 -->`。只清理本次自行克隆的临时目录。
+5. 汇报新增、合并、跳过的文件与关键差异，列出实跑结果、未验证项、剩余 `<FILL>`、冲突及建议自动化或删除的旧规则。

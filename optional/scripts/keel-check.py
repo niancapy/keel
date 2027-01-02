@@ -34,19 +34,41 @@ def read(path: str) -> str:
     return file.read_text(encoding="utf-8", errors="replace") if file.is_file() else ""
 
 
-def check_worktrees(items: list) -> None:
+def check_worktrees(items: list, now: int) -> None:
     # The first porcelain record is the main worktree, even from a linked checkout.
     for record in git("worktree", "list", "--porcelain", "-z").split("\0\0")[1:]:
-        fields = dict(field.split(" ", 1) for field in record.split("\0") if " " in field)
+        fields = {}
+        for field in record.split("\0"):
+            key, _, value = field.partition(" ")
+            fields[key] = value
         path = fields.get("worktree", "").replace(os.sep, "/")
         branch = fields.get("branch", "").removeprefix("refs/heads/")
         if not branch.startswith("agent/") and "/agent/" not in path:
             continue
         head = fields.get("HEAD", "")
         merged = bool(head.strip("0")) and git("merge-base", "--is-ancestor", head, "HEAD", probe=True) is not None
-        item = {"path": path, "branch": branch, "merged": merged, "message": "not merged into HEAD"}
-        if merged:
-            item["message"] = "merged into HEAD, confirm clean before removal"
+        clean, age = False, None
+        if "prunable" not in fields and not Path(path).is_symlink() and (Path(path) / ".git").is_file():
+            try:
+                stamp = git("-C", path, "log", "-1", "--no-show-signature", "--format=%ct").strip()
+                clean = not git("-C", path, "status", "--porcelain", "--untracked-files=normal")
+                age = (now - int(stamp)) // 3600
+            except (OSError, ValueError, subprocess.CalledProcessError):
+                clean = False
+        reasons = [] if merged else ["not merged into HEAD"]
+        if "locked" in fields:
+            reasons.append("worktree locked")
+        if age is None:
+            reasons.append("worktree unavailable")
+        else:
+            if not clean:
+                reasons.append("dirty worktree")
+            if age < 24:
+                reasons.append("last commit less than 24 hours ago")
+        safe = not reasons
+        item = {"path": path, "branch": branch, "merged": merged, "clean": clean, "age_hours": age,
+                "safe_to_remove": safe, "message": ", ".join(reasons) or "merged, clean and at least 24 hours old"}
+        if safe:
             item["cleanup"] = ["git", "worktree", "remove", "--", path]
         items.append(item)
 
@@ -101,12 +123,35 @@ def check_docs(items: list, today: date) -> None:
         limit = "hard limit 3000" if len(agents) > 3000 else "soft limit 2000"
         items.append({"path": "AGENTS.md", "message": f"{len(agents)} characters exceed {limit}"})
 
-    active, count = True, 0
+    refs = {p.removeprefix("./") for p in re.findall(r"`([^`\n]+)`", agents)}
+    for path in sorted(refs):
+        if (re.search(r"[\s*?<>[\]{}$|:\\#=]", path) or ".." in path.split("/") or path.startswith(("/", "-", "~"))
+                or "..." in path or "…" in path):
+            continue
+        if path in ("agent/", ".keel/receipts/", "CI/CD") or re.fullmatch(r"[TP][0-9](/[TP][0-9])+", path):
+            continue
+        if "/" not in path and path not in (
+                "AGENTS.md", "LESSONS.md", "REVIEW.md", "LICENSE", "README.md", "CLAUDE.md", "GEMINI.md",
+                "CHANGELOG.md", "CONTRIBUTING.md", "package.json", "pyproject.toml", "Cargo.toml", "Makefile"):
+            continue
+        if not Path(path).exists() or (path.endswith("/") and not Path(path).is_dir()):
+            items.append({"path": path, "message": "missing path referenced in AGENTS.md"})
+    for path, text in (("AGENTS.md", agents), (INVARIANTS, read(INVARIANTS))):
+        count = text.count("<FILL")
+        if count:
+            items.append({"path": path, "message": f"{count} unresolved <FILL placeholders"})
+
+    # Headerless legacy lists support Seen checks, but have no explicit section to validate.
+    active, count = None, 0
     for number, line in enumerate(read("LESSONS.md").split("\n"), 1):
         if line.startswith(("## ", "# ")):
             active = line.strip() == "## 活跃条目"
-        match = LESSON.match(line) if active else None
+        if active is False or not re.match(r"^-(?:\s|$)", line):
+            continue
+        match = LESSON.match(line)
         if not match:
+            if active:
+                items.append({"path": f"LESSONS.md:{number}", "message": "malformed active lesson"})
             continue
         count += 1
         seen = match.group(1) or match.group(3)
@@ -127,16 +172,65 @@ def check_docs(items: list, today: date) -> None:
         items.append({"path": "LESSONS.md", "message": f"{count}/20 active lessons"})
 
 
-def check(window: int, today: date) -> dict:
+def markdown_files(folder: str) -> list[str]:
+    directory = Path(folder)
+    if directory.is_symlink() or directory.parent.is_symlink():
+        return []
+    return sorted(p.as_posix() for p in directory.glob("*.md") if not p.is_symlink() and p.is_file())
+
+
+def collect_candidates(path: str, items: list) -> None:
+    if path.endswith("/TEMPLATE.md"):
+        return
+    active, current = False, None
+    for number, raw in enumerate(read(path).split("\n"), 1):
+        line = raw.strip()
+        field = re.match(r"^(?:[-*+]\s+|#{1,6}\s+)?(?:\*\*)?候选错题(?:\*\*)?\s*(?:[:：](?:\*\*)?\s*|$)", line)
+        if field:
+            active, current = True, None
+            line = line[field.end():].strip()
+        elif not active:
+            continue
+        elif re.match(r"^(?:#|---|(?:[-*+]\s+)?(?:\*\*[^*]+(?:\*\*\s*[:：]|[:：]\*\*)|(?:实跑验证|冻结接口|验证结果)\s*[:：]))", line):
+            active = False
+            continue
+        bullet = re.match(r"^([-*+]|[0-9]+[.)])\s+", line)
+        if bullet:
+            line = line[bullet.end():].strip()
+        if not line or line.startswith("<!--"):
+            continue
+        if current and not bullet and raw == raw.lstrip():
+            active = False
+            continue
+        value = line.strip("`* 。.（）()")
+        if (value.lower() in ("", "-", "无", "暂无", "无错题", "none", "n/a", "待填", "待补充", "…", "tbd")
+                or "<FILL" in value
+                or re.match(r"^(?:无\s*[/／]|<[^>]*>$|无[（(])", value)):
+            if field:
+                active = False
+            current = None
+            continue
+        if current and not bullet:
+            current["text"] += " " + line
+        else:
+            current = {"path": path, "line": number, "text": line}
+            items.append(current)
+
+
+def check(window: int, now: datetime, candidates: bool) -> dict:
     report = {"worktrees": [], "receipts_and_fixes": [], "invariants_drift": [], "docs_health": []}
-    for path in sorted(Path(".keel/receipts").glob("*.md")):
-        if path.is_file() and not path.is_symlink():
-            report["receipts_and_fixes"].append({"path": path.as_posix(), "message": "unconsumed receipt"})
+    receipts = markdown_files(".keel/receipts")
+    for path in receipts:
+        report["receipts_and_fixes"].append({"path": path, "message": "unconsumed receipt"})
+    if candidates:
+        report["candidates"] = []
+        for path in receipts + markdown_files("docs/plans"):
+            collect_candidates(path, report["candidates"])
     docs = report["docs_health"]
-    check_docs(docs, today)
+    check_docs(docs, now.date())
     if Path(".git").exists() and shutil.which("git"):
         if git("rev-parse", "--verify", "--quiet", "HEAD", probe=True):
-            check_worktrees(report["worktrees"])
+            check_worktrees(report["worktrees"], int(now.timestamp()))
             check_history(report, window)
         status = git("status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--", "*.contract.*")
         for path in sorted(entry[3:] for entry in status.split("\0") if entry):
@@ -152,19 +246,23 @@ def main() -> int:
     parser.add_argument("--strict", action="store_true")
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--commits", default="20")
-    parser.add_argument("--today", default=datetime.now(timezone.utc).date().isoformat())
+    parser.add_argument("--today", help="use midnight UTC on YYYY-MM-DD")
+    parser.add_argument("--candidates", action="store_true", help="list candidate lessons from receipts and plans")
     args = parser.parse_args()
     if not re.fullmatch(r"[0-9]+", args.commits) or not 1 <= int(args.commits) <= 2147483647:
         parser.error("--commits requires a positive integer up to 2147483647")
     try:
-        today = date.fromisoformat(args.today)
-        if today.isoformat() != args.today:
-            raise ValueError
+        now = datetime.now(timezone.utc)
+        if args.today is not None:
+            today = date.fromisoformat(args.today)
+            if today.isoformat() != args.today:
+                raise ValueError
+            now = datetime(today.year, today.month, today.day, tzinfo=timezone.utc)
     except ValueError:
         parser.error("--today requires YYYY-MM-DD")
     try:
         os.chdir(args.root)
-        report = check(int(args.commits), today)
+        report = check(int(args.commits), now, args.candidates)
     except (OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 2
@@ -172,6 +270,12 @@ def main() -> int:
         print(json.dumps(report, ensure_ascii=False, indent=2))
     warnings = 0
     for group, items in report.items():
+        if group == "candidates":
+            if not args.json:
+                print(f"[INFO] candidates ({len(items)})")
+                for item in items:
+                    print(f"  {item['path']}:{item['line']}: {item['text']}")
+            continue
         for item in items:
             warn = item.get("merged", True)
             warnings += warn

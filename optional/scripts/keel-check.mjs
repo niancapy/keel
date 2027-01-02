@@ -25,22 +25,42 @@ function read(file) {
     ? fs.readFileSync(file, "utf8").replace(/\r\n?/g, "\n") : "";
 }
 
-function checkWorktrees(items) {
+function checkWorktrees(items, now) {
   // The first porcelain record is the main worktree, even from a linked checkout.
   const records = git(["worktree", "list", "--porcelain", "-z"]).split("\0\0");
   for (const record of records.slice(1)) {
-    const fields = Object.fromEntries(record.split("\0").filter(f => f.includes(" ")).map(f => {
+    const fields = Object.fromEntries(record.split("\0").map(f => {
       const i = f.indexOf(" ");
-      return [f.slice(0, i), f.slice(i + 1)];
+      return i < 0 ? [f, ""] : [f.slice(0, i), f.slice(i + 1)];
     }));
     const path = (fields.worktree || "").replaceAll(sep, "/");
     const branch = (fields.branch || "").replace(/^refs\/heads\//, "");
     if (!branch.startsWith("agent/") && !path.includes("/agent/")) continue;
     const merged = /[1-9a-f]/.test(fields.HEAD || "")
       && git(["merge-base", "--is-ancestor", fields.HEAD, "HEAD"], true) !== null;
-    const item = { path, branch, merged, message: "not merged into HEAD" };
-    if (merged) {
-      item.message = "merged into HEAD, confirm clean before removal";
+    let clean = false, age = null;
+    if (!("prunable" in fields) && fs.lstatSync(path, { throwIfNoEntry: false })?.isDirectory()
+        && fs.statSync(path + "/.git", { throwIfNoEntry: false })?.isFile()) {
+      try {
+        const stamp = git(["-C", path, "log", "-1", "--no-show-signature", "--format=%ct"]).trim();
+        clean = !git(["-C", path, "status", "--porcelain", "--untracked-files=normal"]);
+        if (/^-?[0-9]+$/.test(stamp)) age = Math.floor((now / 1000 - Number(stamp)) / 3600);
+        else clean = false;
+      } catch {
+        clean = false;
+      }
+    }
+    const reasons = merged ? [] : ["not merged into HEAD"];
+    if ("locked" in fields) reasons.push("worktree locked");
+    if (age === null) reasons.push("worktree unavailable");
+    else {
+      if (!clean) reasons.push("dirty worktree");
+      if (age < 24) reasons.push("last commit less than 24 hours ago");
+    }
+    const safe = reasons.length === 0;
+    const item = { path, branch, merged, clean, age_hours: age, safe_to_remove: safe,
+      message: reasons.join(", ") || "merged, clean and at least 24 hours old" };
+    if (safe) {
       item.cleanup = ["git", "worktree", "remove", "--", path];
     }
     items.push(item);
@@ -107,11 +127,37 @@ function checkDocs(items, today) {
     items.push({ path: "AGENTS.md", message: chars + " characters exceed " + limit });
   }
 
-  let active = true, count = 0;
+  const refs = new Set([...agents.matchAll(/`([^`\n]+)`/g)].map(m => m[1].replace(/^\.\//, "")));
+  for (const path of [...refs].sort(compare)) {
+    if (/[\s*?<>[\]{}$|:\\#=]/.test(path) || path.split("/").includes("..") || /^[/~\-]/.test(path)
+        || path.includes("...") || path.includes("…")) continue;
+    if (["agent/", ".keel/receipts/", "CI/CD"].includes(path) || /^[TP][0-9](\/[TP][0-9])+$/.test(path)) continue;
+    if (!path.includes("/") && ![
+      "AGENTS.md", "LESSONS.md", "REVIEW.md", "LICENSE", "README.md", "CLAUDE.md", "GEMINI.md",
+      "CHANGELOG.md", "CONTRIBUTING.md", "package.json", "pyproject.toml", "Cargo.toml", "Makefile",
+    ].includes(path)) continue;
+    const exists = path.endsWith("/")
+      ? fs.statSync(path.slice(0, -1), { throwIfNoEntry: false })?.isDirectory()
+      : fs.existsSync(path);
+    if (!exists) items.push({ path, message: "missing path referenced in AGENTS.md" });
+  }
+  for (const [path, text] of [["AGENTS.md", agents], [INVARIANTS, read(INVARIANTS)]]) {
+    const count = text.split("<FILL").length - 1;
+    if (count) items.push({ path, message: count + " unresolved <FILL placeholders" });
+  }
+
+  // Headerless legacy lists support Seen checks, but have no explicit section to validate.
+  let active = null, count = 0;
   for (const [index, line] of read("LESSONS.md").split("\n").entries()) {
     if (/^#{1,2} /.test(line)) active = line.trim() === "## 活跃条目";
-    const match = active && line.match(LESSON);
-    if (!match) continue;
+    if (active === false || !/^-(?:\s|$)/.test(line)) continue;
+    const match = line.match(LESSON);
+    if (!match) {
+      if (active) {
+        items.push({ path: "LESSONS.md:" + (index + 1), message: "malformed active lesson" });
+      }
+      continue;
+    }
     count++;
     const seen = match[1] || match[3];
     const stamp = match[2] || match[4];
@@ -127,23 +173,68 @@ function checkDocs(items, today) {
   if (count >= 18) items.push({ path: "LESSONS.md", message: count + "/20 active lessons" });
 }
 
-function check(window, today) {
-  const report = { worktrees: [], receipts_and_fixes: [], invariants_drift: [], docs_health: [] };
-  const dir = ".keel/receipts";
-  if (fs.statSync(dir, { throwIfNoEntry: false })?.isDirectory()) {
-    const names = fs.readdirSync(dir, { withFileTypes: true })
-      .filter(e => e.isFile() && e.name.endsWith(".md")).map(e => e.name);
-    for (const name of names.sort(compare)) {
-      report.receipts_and_fixes.push({ path: dir + "/" + name, message: "unconsumed receipt" });
+function markdownFiles(dir) {
+  if (fs.lstatSync(dir.split("/")[0], { throwIfNoEntry: false })?.isSymbolicLink()
+      || !fs.lstatSync(dir, { throwIfNoEntry: false })?.isDirectory()) return [];
+  return fs.readdirSync(dir, { withFileTypes: true })
+    .filter(e => e.isFile() && e.name.endsWith(".md")).map(e => dir + "/" + e.name).sort(compare);
+}
+
+function collectCandidates(path, items) {
+  if (path.endsWith("/TEMPLATE.md")) return;
+  let active = false, current = null;
+  for (const [index, raw] of read(path).split("\n").entries()) {
+    let line = raw.trim();
+    const field = line.match(/^(?:[-*+]\s+|#{1,6}\s+)?(?:\*\*)?候选错题(?:\*\*)?\s*(?:[:：](?:\*\*)?\s*|$)/);
+    if (field) {
+      active = true;
+      current = null;
+      line = line.slice(field[0].length).trim();
+    } else if (!active) continue;
+    else if (/^(?:#|---|(?:[-*+]\s+)?(?:\*\*[^*]+(?:\*\*\s*[:：]|[:：]\*\*)|(?:实跑验证|冻结接口|验证结果)\s*[:：]))/.test(line)) {
+      active = false;
+      continue;
+    }
+    const bullet = line.match(/^([-*+]|[0-9]+[.)])\s+/);
+    if (bullet) line = line.slice(bullet[0].length).trim();
+    if (!line || line.startsWith("<!--")) continue;
+    if (current && !bullet && raw === raw.trimStart()) {
+      active = false;
+      continue;
+    }
+    const value = line.replace(/^[`* 。.（）()]+|[`* 。.（）()]+$/g, "");
+    if (["", "-", "无", "暂无", "无错题", "none", "n/a", "待填", "待补充", "…", "tbd"].includes(value.toLowerCase())
+        || value.includes("<FILL")
+        || /^(?:无\s*[/／]|<[^>]*>$|无[（(])/.test(value)) {
+      if (field) active = false;
+      current = null;
+      continue;
+    }
+    if (current && !bullet) current.text += " " + line;
+    else {
+      current = { path, line: index + 1, text: line };
+      items.push(current);
     }
   }
+}
+
+function check(window, now, candidates) {
+  const report = { worktrees: [], receipts_and_fixes: [], invariants_drift: [], docs_health: [] };
+  const receipts = markdownFiles(".keel/receipts");
+  for (const path of receipts) {
+    report.receipts_and_fixes.push({ path, message: "unconsumed receipt" });
+  }
+  if (candidates) {
+    report.candidates = [];
+    for (const path of [...receipts, ...markdownFiles("docs/plans")]) collectCandidates(path, report.candidates);
+  }
   const docs = report.docs_health;
-  checkDocs(docs, today);
+  checkDocs(docs, new Date(now).toISOString().slice(0, 10));
   if (!fs.existsSync(".git")) return report;
   const head = git(["rev-parse", "--verify", "--quiet", "HEAD"], true);
   if (head === undefined) return report;
   if (head) {
-    checkWorktrees(report.worktrees);
+    checkWorktrees(report.worktrees, now);
     checkHistory(report, window);
   }
   const status = git(["status", "--porcelain", "-z", "--untracked-files=all", "--no-renames", "--", "*.contract.*"]);
@@ -162,23 +253,31 @@ function main() {
     strict: { type: "boolean" },
     json: { type: "boolean" },
     commits: { type: "string", default: "20" },
-    today: { type: "string", default: new Date().toISOString().slice(0, 10) },
+    today: { type: "string" },
+    candidates: { type: "boolean" },
     help: { type: "boolean", short: "h" },
   } });
   if (values.help) {
-    console.log("Usage: keel-check.mjs [--root DIR] [--strict] [--json] [--commits N] [--today YYYY-MM-DD]");
+    console.log("Usage: keel-check.mjs [--root DIR] [--strict] [--json] [--commits N] [--today YYYY-MM-DD] [--candidates]");
     return;
   }
   const window = Number(values.commits);
   if (!/^[0-9]+$/.test(values.commits) || window < 1 || window > 2147483647) {
     throw new Error("--commits requires a positive integer up to 2147483647");
   }
-  if (!validDate(values.today)) throw new Error("--today requires YYYY-MM-DD");
+  if (values.today !== undefined && !validDate(values.today)) throw new Error("--today requires YYYY-MM-DD");
   process.chdir(values.root);
-  const report = check(window, values.today);
+  const report = check(window, values.today ? Date.parse(values.today) : Date.now(), values.candidates);
   if (values.json) console.log(JSON.stringify(report, null, 2));
   let warnings = 0;
   for (const [group, items] of Object.entries(report)) {
+    if (group === "candidates") {
+      if (!values.json) {
+        console.log("[INFO] candidates (" + items.length + ")");
+        for (const item of items) console.log("  " + item.path + ":" + item.line + ": " + item.text);
+      }
+      continue;
+    }
     for (const item of items) {
       const warn = item.merged !== false;
       if (warn) warnings++;
