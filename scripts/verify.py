@@ -29,6 +29,8 @@ REQUIRED_FILES = [
     "templates/.github/PULL_REQUEST_TEMPLATE.md",
     "optional/scripts/rule-index.py",
     "optional/scripts/rule-index.mjs",
+    "optional/scripts/keel-check.py",
+    "optional/scripts/keel-check.mjs",
     "optional/skills/compound-lessons/SKILL.md",
     "optional/skills/repo-hygiene/SKILL.md",
     "optional/skills/task-dispatch/SKILL.md",
@@ -58,7 +60,7 @@ def check_agents_md_length() -> None:
 
 
 def check_install() -> None:
-    packs = ("rule-index", "compound-lessons", "repo-hygiene", "task-dispatch")
+    packs = ("rule-index", "compound-lessons", "repo-hygiene", "task-dispatch", "keel-check")
     prompt = (ROOT / "BOOTSTRAP_PROMPT.md").read_text(encoding="utf-8")
     for marker in ("确认卡", "OK"):
         assert marker in prompt, f"BOOTSTRAP_PROMPT.md missing {marker}"
@@ -86,6 +88,7 @@ def check_tool_agnostic_main() -> None:
         *(ROOT / "templates").rglob("*"),
         ROOT / "BOOTSTRAP_PROMPT.md",
         ROOT / "README.md",
+        ROOT / "CHANGELOG.md",
         *(ROOT / "optional/skills").rglob("*.md"),
         *(ROOT / "optional/scripts").rglob("*"),
     ]:
@@ -94,6 +97,14 @@ def check_tool_agnostic_main() -> None:
             for word in ("orca", "antigravity"):
                 assert word not in lower, f"Platform-specific word '{word}' found in {p.relative_to(ROOT)}"
     print("[OK] Main branch templates, scripts, and docs are platform-agnostic.")
+
+
+def git_runner(cwd: Path):
+    def git(*args):
+        subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
+                        "-c", "commit.gpgsign=false", *args], cwd=cwd, check=True, capture_output=True)
+
+    return git
 
 
 def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
@@ -160,9 +171,7 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
         assert files == ["docs/architecture/subsystems/Core.md", "docs/architecture/subsystems/api.md",
                          "docs/rules/hot-path.md", "docs/rules/test-standards.md"], files
 
-        def git(*args):
-            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.org",
-                            "-c", "commit.gpgsign=false", *args], cwd=tmp_path, check=True, capture_output=True)
+        git = git_runner(tmp_path)
 
         def diff(*args):
             out = subprocess.check_output(cmd_prefix + ["for", "--diff", *args], cwd=tmp_path)
@@ -199,6 +208,121 @@ def run_router_e2e(cmd_prefix: list[str], label: str) -> bytes:
         return index_bytes
 
 
+def run_keel_check_e2e() -> None:
+    scripts = ROOT / "optional/scripts"
+    commands = [[sys.executable, str(scripts / "keel-check.py")]]
+    if shutil.which("node"):
+        commands.append(["node", str(scripts / "keel-check.mjs")])
+    else:
+        print("[SKIP] node not found; skipped keel-check.mjs runtime test.")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        base = Path(tmp).resolve()
+        root = base / "test repo"
+        root.mkdir()
+        git = git_runner(root)
+
+        def run(*args, code=0, cwd=base):
+            outputs = []
+            for cmd in commands:
+                result = subprocess.run([*cmd, *args], cwd=cwd, capture_output=True)
+                assert result.returncode == code, (cmd, args, result.stdout, result.stderr)
+                outputs.append(result.stdout)
+            assert outputs[0] == outputs[-1], outputs
+            return outputs[0]
+
+        def report(*args, code=0):
+            return json.loads(run("--root", str(root), "--json", "--today", "2024-03-01", *args, code=code))
+
+        def snapshot():
+            # Include untracked files, linked worktrees, refs and index refreshes.
+            return {p: (p.stat().st_mtime_ns, p.read_bytes()) for p in base.rglob("*") if p.is_file()}
+
+        empty = {"worktrees": [], "receipts_and_fixes": [], "invariants_drift": [], "docs_health": []}
+        assert report("--strict") == empty
+        run("--commits", "0", code=2)
+        run("--today", "2024-02-30", code=2)
+        agents = root / "AGENTS.md"
+        agents.write_bytes(("😀\r\n" * 59 + "字" * 1883).encode())
+        assert report()["docs_health"] == [{"path": "AGENTS.md", "message": "2001 characters exceed soft limit 2000"}]
+
+        git("init", "-b", "main")
+        contract = root / "src/api.contract.ts"
+        contract.parent.mkdir()
+        contract.touch()
+        assert report()["docs_health"][-1]["path"] == "src/api.contract.ts"
+        arch = root / "docs/architecture"
+        subs = arch / "subsystems"
+        subs.mkdir(parents=True)
+        (arch / "invariants.md").write_bytes(b"src/ engine/\r\n")
+        (subs / "old.md").touch()
+        git("add", ".")
+        git("commit", "-m", "base")
+        done = base / "done tree"
+        active = base / "agent/in progress"
+        git("worktree", "add", "-b", "agent/done", str(done))
+        git("worktree", "add", "-b", "feature", str(active))
+        git("-C", str(active), "commit", "--allow-empty", "-m", "in progress")
+        git("worktree", "add", "-b", "manual", str(base / "manual"))
+
+        (subs / "README.md").touch()
+        (subs / "new.md").touch()
+        (subs / "old.md").write_bytes(b"edit")
+        (root / "engine").mkdir()
+        (root / "api").mkdir()
+        (root / "ui").mkdir()
+        for i, subject in enumerate(("fix: first", "fix(engine): second", "fix: third")):
+            (root / ("api" if i == 1 else "ui") / "code.rs").write_bytes(str(i).encode())
+            for name in ("engine/a.rs", "engine/中文 file.rs", "src/api.ts"):
+                (root / name).write_bytes(str(i).encode())
+            git("add", ".")
+            git("commit", "-m", subject)
+
+        receipts = root / ".keel/receipts"
+        receipts.mkdir(parents=True)
+        (receipts / "agent-done.md").write_bytes(b"receipt\r\n")
+        (receipts / "ignore.txt").touch()
+        contract.write_bytes(b"modified")
+        (root / "new dir").mkdir()
+        (root / "new dir/接口.contract.rs").touch()
+        agents.write_bytes(("😀\r\n" * 60 + "字" * 2881).encode())
+        lessons = (ROOT / "templates/LESSONS.md").read_text(encoding="utf-8")
+        lessons += ("- [Seen: 3x | 2024-02-01] repeat\n- [Seen: 1x | 2024-01-01] [P0] urgent\n"
+                    "- [Seen: 1x | 2023-12-31] stale\n" + "- [Seen: 1x | 2024-01-01] exactly 60 days\n" * 15
+                    + "## 归档\n- [Seen: 9x | 2021-01-01] archived\n")
+        (root / "LESSONS.md").write_bytes(lessons.replace("\n", "\r\n").encode())
+
+        before = snapshot()
+        full = report("--commits", "3")
+        assert report("--strict", "--commits", "3", code=1) == full
+        trees = {t["branch"]: t for t in full["worktrees"]}
+        assert set(trees) == {"agent/done", "feature"}, trees
+        assert trees["agent/done"]["merged"] and trees["agent/done"]["cleanup"] == [
+            "git", "worktree", "remove", "--", done.as_posix()]
+        assert not trees["feature"]["merged"] and "cleanup" not in trees["feature"]
+        assert full["receipts_and_fixes"] == [
+            {"path": ".keel/receipts/agent-done.md", "message": "unconsumed receipt"},
+            {"path": "engine", "message": "3 fix commits"},
+            {"path": "src", "message": "3 fix commits"},
+        ], full
+        subsystem, stale = full["invariants_drift"]
+        assert subsystem["path"] == "docs/architecture/subsystems/new.md"
+        assert stale["message"] == "3 commits touched unlisted directories: api, ui"
+        docs = full["docs_health"]
+        assert [w["message"] for w in docs[:6]] == [
+            "61 lines exceed 60", "3001 characters exceed hard limit 3000", "Seen: 3x", "[P0]",
+            "last triggered 2023-12-31 (>60 days)", "18/20 active lessons",
+        ], docs
+        assert [w["path"] for w in docs[6:]] == ["new dir/接口.contract.rs", "src/api.contract.ts"]
+        assert report("--commits", "2")["receipts_and_fixes"] == full["receipts_and_fixes"][:1]
+        assert report()["invariants_drift"] == full["invariants_drift"][:1]
+        assert b"git worktree remove" in run("--today", "2024-03-01", cwd=root)
+        assert snapshot() == before, "keel-check changed the fixture or Git metadata"
+        print("[OK] keel-check e2e: all four checks, CRLF, dates, strict exits and read-only checks passed.")
+        if len(commands) == 2:
+            print("[OK] keel-check.py and keel-check.mjs JSON and text output match.")
+
+
 def main() -> int:
     check_required_files()
     check_agents_md_length()
@@ -211,6 +335,7 @@ def main() -> int:
         assert py_index == js_index, "Router index bytes differ"
     else:
         print("[SKIP] node not found; skipped rule-index.mjs runtime test.")
+    run_keel_check_e2e()
     print("ALL CHECKS PASSED.")
     return 0
 

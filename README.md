@@ -20,12 +20,28 @@
 
 ## 组成
 
-默认安装包含 `templates/` 下的基础文档、协议与 PR 模板，另外提供 4 个独立可选包（`optional/`）：
+默认安装包含 `templates/` 下的基础文档、协议与 PR 模板。宿主可调度任务，Worker 回传验证结果和候选错题，Coordinator 按 [AGENTS.md](templates/AGENTS.md) 冻结契约、安排独立审阅并收尾。T2 及以上合入前须通过全量验证，无云端 CI 时由 Coordinator 本地执行。
+
+[方案模板](templates/docs/plans/TEMPLATE.md) 提供 T2/T3 四项轻量卡与 T4 完整裁决单。本地直合可将回执存入主工作树的 `.keel/receipts/<branch>.md`（如 `agent/ui` 对应 `agent-ui.md`），合入并处理后删除。
+
+`optional/` 下的五个包可独立安装。
 
 - **`rule-index` + `subsystems/README.md`**：零依赖规则路由脚本（Node.js / Python 二选一）与子系统索引。`rule-index write` 扫描 `docs/rules/` 和 `docs/architecture/subsystems/` 中的 `paths` / `applies_to`，`rule-index for --diff [base-ref]` 按变更文件查对应规则。
 - **`compound-lessons`**：收口复盘 Skill，将高频或高危错题转为 Lint/类型/测试检查，并清理过期条目。
 - **`repo-hygiene`**：周期维护 Skill，用于工具链提速、整理测试、清理冗余代码和性能排查。
 - **`task-dispatch`**：按任务复杂度（T0–T4）决定直办、单分支修改、并行 worktree 还是先出方案。
+- **`keel-check`**：零依赖只读检查，列出遗留工作树、未处理回执、重复修复、架构漂移、入口与错题池告警和未提交的契约。
+
+### 只读检查
+
+安装后任选一条运行。默认检查当前目录和最近 20 次提交，仅提示。加 `--strict` 时有告警退出 1，`--json` 输出结构化报告，`--today YYYY-MM-DD` 可固定错题检查日期（默认 UTC 当天）。
+
+```bash
+python3 scripts/keel-check.py --root . --commits 20
+node scripts/keel-check.mjs --root . --commits 20
+```
+
+工作树以当前 `HEAD` 判断合入状态，未合入的仅列为信息。架构检查提示自上次更新 `invariants.md` 后新增的子系统文档，以及窗口内每次提交都涉及未提及代码目录的情况。
 
 ## 仓库结构
 
@@ -47,7 +63,8 @@
 ├── optional/
 │   ├── scripts/
 │   │   ├── rule-index.mjs                  # 规则路由脚本（Node.js）
-│   │   └── rule-index.py                   # 规则路由脚本（Python 3）
+│   │   ├── rule-index.py                   # 规则路由脚本（Python 3）
+│   │   └── keel-check.{py,mjs}             # 只读检查（二选一）
 │   └── skills/
 │       ├── compound-lessons/SKILL.md       # 错题收口与规则下沉
 │       ├── repo-hygiene/SKILL.md           # 仓库维护与清理
