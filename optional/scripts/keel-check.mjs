@@ -6,7 +6,15 @@ import { sep } from "node:path";
 import { parseArgs } from "node:util";
 
 const INVARIANTS = "docs/architecture/invariants.md";
-const LESSON = /^\s*-\s+(?:(?:\[P0\]\s*)?\[Seen:\s*([0-9]+)[x×]\s*\|\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\]|(?:\*\*[^*]+\*\*[：:]\s*)?Seen:?\s*([0-9]+)[x×]\s*\(([0-9]{4}-[0-9]{2}-[0-9]{2})\))/;
+const LESSON = /^\s*-\s+(?:(?:\[P0\]\s*)?\[Seen:\s*([0-9]+)[x×]\s*\|\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\]|(?:\*\*[^*]+\*\*[：:]\s*)?Seen:?\s*([0-9]+)[x×]\s*\((?:[0-9]{4}-[0-9]{2}-[0-9]{2}\s*[,，、]\s*)*([0-9]{4}-[0-9]{2}-[0-9]{2})\))/;
+const KNOWN_DIRS = new Set([
+  "apps", "bin", "cmd", "config", "configs", "crates", "docs", "etc",
+  "examples", "internal", "lib", "optional", "packages", "pkg", "scripts",
+  "src", "templates", "test", "tests", "tools",
+]);
+const KNOWN_FILES = new Set([
+  "CODEOWNERS", "Dockerfile", "Justfile", "LICENSE", "Makefile", "README",
+]);
 const compare = (a, b) => Buffer.compare(Buffer.from(a), Buffer.from(b));
 
 function git(args, probe = false) {
@@ -127,7 +135,9 @@ function checkDocs(items, today) {
     items.push({ path: "AGENTS.md", message: chars + " characters exceed " + limit });
   }
 
-  const refs = new Set([...agents.matchAll(/`([^`\n]+)`/g)].map(m => m[1].replace(/^\.\//, "")));
+  const rawRefs = [...agents.matchAll(/`([^`\n]+)`/g)].map(m => m[1]);
+  const explicit = new Set(rawRefs.filter(p => p.startsWith("./")).map(p => p.slice(2)));
+  const refs = new Set(rawRefs.map(p => p.replace(/^\.\//, "")));
   for (const path of [...refs].sort(compare)) {
     if (/[\s*?<>[\]{}$|:\\#=]/.test(path) || path.split("/").includes("..") || /^[/~\-]/.test(path)
         || path.includes("...") || path.includes("…")) continue;
@@ -136,6 +146,15 @@ function checkDocs(items, today) {
       "AGENTS.md", "LESSONS.md", "REVIEW.md", "LICENSE", "README.md", "CLAUDE.md", "GEMINI.md",
       "CHANGELOG.md", "CONTRIBUTING.md", "package.json", "pyproject.toml", "Cargo.toml", "Makefile",
     ].includes(path)) continue;
+    if (path.includes("/") && !explicit.has(path) && !path.endsWith("/")) {
+      const parts = path.split("/");
+      if (parts.length === 2 && !path.includes(".")
+          && !KNOWN_DIRS.has(parts[0].toLowerCase())
+          && !KNOWN_FILES.has(parts[1])
+          && !fs.statSync(parts[0], { throwIfNoEntry: false })?.isDirectory()) {
+        continue;
+      }
+    }
     const exists = path.endsWith("/")
       ? fs.statSync(path.slice(0, -1), { throwIfNoEntry: false })?.isDirectory()
       : fs.existsSync(path);
@@ -148,28 +167,50 @@ function checkDocs(items, today) {
 
   // Headerless legacy lists support Seen checks, but have no explicit section to validate.
   let active = null, count = 0;
+  let blockLine = null, blockSeen = false, blockP0 = false;
+  const closeBlock = () => {
+    if (blockLine !== null && !blockSeen) {
+      items.push({ path: "LESSONS.md:" + blockLine, message: "malformed active lesson" });
+    }
+    blockLine = null;
+    blockSeen = false;
+    blockP0 = false;
+  };
   for (const [index, line] of read("LESSONS.md").split("\n").entries()) {
-    if (/^#{1,2} /.test(line)) active = line.trim() === "## 活跃条目";
+    if (/^#{1,2} /.test(line)) {
+      closeBlock();
+      active = line.trim() === "## 活跃条目";
+      continue;
+    }
+    if (active && line.startsWith("### ")) {
+      closeBlock();
+      blockLine = index + 1;
+      blockSeen = false;
+      blockP0 = line.includes("[P0]");
+      continue;
+    }
     if (active === false || !/^-(?:\s|$)/.test(line)) continue;
     const match = line.match(LESSON);
     if (!match) {
-      if (active) {
+      if (active && blockLine === null) {
         items.push({ path: "LESSONS.md:" + (index + 1), message: "malformed active lesson" });
       }
       continue;
     }
+    if (blockLine !== null) blockSeen = true;
     count++;
     const seen = match[1] || match[3];
     const stamp = match[2] || match[4];
     const reasons = [];
     if (Number(seen) >= 3) reasons.push("Seen: " + seen + "x");
-    if (line.includes("[P0]")) reasons.push("[P0]");
+    if (line.includes("[P0]") || blockP0) reasons.push("[P0]");
     if (!validDate(stamp)) reasons.push("invalid date " + stamp);
     else if (Date.parse(today) - Date.parse(stamp) > 60 * 86400000) {
       reasons.push("last triggered " + stamp + " (>60 days)");
     }
     if (reasons.length) items.push({ path: "LESSONS.md:" + (index + 1), message: reasons.join(", ") });
   }
+  closeBlock();
   if (count >= 18) items.push({ path: "LESSONS.md", message: count + "/20 active lessons" });
 }
 

@@ -15,7 +15,18 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 
 INVARIANTS = "docs/architecture/invariants.md"
-LESSON = re.compile(r"^\s*-\s+(?:(?:\[P0\]\s*)?\[Seen:\s*([0-9]+)[x×]\s*\|\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\]|(?:\*\*[^*]+\*\*[：:]\s*)?Seen:?\s*([0-9]+)[x×]\s*\(([0-9]{4}-[0-9]{2}-[0-9]{2})\))")
+LESSON = re.compile(
+    r"^\s*-\s+(?:(?:\[P0\]\s*)?\[Seen:\s*([0-9]+)[x×]\s*\|\s*([0-9]{4}-[0-9]{2}-[0-9]{2})\]"
+    r"|(?:\*\*[^*]+\*\*[：:]\s*)?Seen:?\s*([0-9]+)[x×]\s*\((?:[0-9]{4}-[0-9]{2}-[0-9]{2}\s*[,，、]\s*)*([0-9]{4}-[0-9]{2}-[0-9]{2})\))"
+)
+KNOWN_DIRS = frozenset({
+    "apps", "bin", "cmd", "config", "configs", "crates", "docs", "etc",
+    "examples", "internal", "lib", "optional", "packages", "pkg", "scripts",
+    "src", "templates", "test", "tests", "tools",
+})
+KNOWN_FILES = frozenset({
+    "CODEOWNERS", "Dockerfile", "Justfile", "LICENSE", "Makefile", "README",
+})
 
 
 def git(*args: str, probe: bool = False) -> str | None:
@@ -123,7 +134,9 @@ def check_docs(items: list, today: date) -> None:
         limit = "hard limit 3000" if len(agents) > 3000 else "soft limit 2000"
         items.append({"path": "AGENTS.md", "message": f"{len(agents)} characters exceed {limit}"})
 
-    refs = {p.removeprefix("./") for p in re.findall(r"`([^`\n]+)`", agents)}
+    raw_refs = re.findall(r"`([^`\n]+)`", agents)
+    explicit = {p[2:] for p in raw_refs if p.startswith("./")}
+    refs = {p.removeprefix("./") for p in raw_refs}
     for path in sorted(refs):
         if (re.search(r"[\s*?<>[\]{}$|:\\#=]", path) or ".." in path.split("/") or path.startswith(("/", "-", "~"))
                 or "..." in path or "…" in path):
@@ -134,6 +147,13 @@ def check_docs(items: list, today: date) -> None:
                 "AGENTS.md", "LESSONS.md", "REVIEW.md", "LICENSE", "README.md", "CLAUDE.md", "GEMINI.md",
                 "CHANGELOG.md", "CONTRIBUTING.md", "package.json", "pyproject.toml", "Cargo.toml", "Makefile"):
             continue
+        if "/" in path and path not in explicit and not path.endswith("/"):
+            parts = path.split("/")
+            if (len(parts) == 2 and "." not in path
+                    and parts[0].lower() not in KNOWN_DIRS
+                    and parts[1] not in KNOWN_FILES
+                    and not Path(parts[0]).is_dir()):
+                continue
         if not Path(path).exists() or (path.endswith("/") and not Path(path).is_dir()):
             items.append({"path": path, "message": "missing path referenced in AGENTS.md"})
     for path, text in (("AGENTS.md", agents), (INVARIANTS, read(INVARIANTS))):
@@ -143,23 +163,39 @@ def check_docs(items: list, today: date) -> None:
 
     # Headerless legacy lists support Seen checks, but have no explicit section to validate.
     active, count = None, 0
+    block_line, block_seen, block_p0 = None, False, False
+
+    def close_block() -> None:
+        nonlocal block_line, block_seen, block_p0
+        if block_line is not None and not block_seen:
+            items.append({"path": f"LESSONS.md:{block_line}", "message": "malformed active lesson"})
+        block_line, block_seen, block_p0 = None, False, False
+
     for number, line in enumerate(read("LESSONS.md").split("\n"), 1):
         if line.startswith(("## ", "# ")):
+            close_block()
             active = line.strip() == "## 活跃条目"
+            continue
+        if active and line.startswith("### "):
+            close_block()
+            block_line, block_seen, block_p0 = number, False, "[P0]" in line
+            continue
         if active is False or not re.match(r"^-(?:\s|$)", line):
             continue
         match = LESSON.match(line)
         if not match:
-            if active:
+            if active and block_line is None:
                 items.append({"path": f"LESSONS.md:{number}", "message": "malformed active lesson"})
             continue
+        if block_line is not None:
+            block_seen = True
         count += 1
         seen = match.group(1) or match.group(3)
         stamp = match.group(2) or match.group(4)
         reasons = []
         if int(seen) >= 3:
             reasons.append(f"Seen: {seen}x")
-        if "[P0]" in line:
+        if "[P0]" in line or block_p0:
             reasons.append("[P0]")
         try:
             if (today - date.fromisoformat(stamp)).days > 60:
@@ -168,6 +204,7 @@ def check_docs(items: list, today: date) -> None:
             reasons.append(f"invalid date {stamp}")
         if reasons:
             items.append({"path": f"LESSONS.md:{number}", "message": ", ".join(reasons)})
+    close_block()
     if count >= 18:
         items.append({"path": "LESSONS.md", "message": f"{count}/20 active lessons"})
 

@@ -441,7 +441,7 @@ def run_keel_check_e2e() -> None:
             "`./lib/foo.rs` `lib/foo.rs` `config/check.yaml` `bin/check` `etc/.env` `API/README` `./lib/real.rs`\n"
             "`https://example.org/lib/a.rs` `//example.org/b.rs` `--config=config/a.yaml` `lib/*.rs`\n"
             "`config/<env>.yaml` `lib/{name}.rs` `../out/x.rs` `invariants.md` `agent/` `.keel/receipts/`\n"
-            "`scripts/lint --fix` `python3 scripts/check.py` `CI/CD` `T2/T3`", encoding="utf-8")
+            "`scripts/lint --fix` `python3 scripts/check.py` `CI/CD` `T2/T3` `owner/repo` `Worker/Coordinator`", encoding="utf-8")
         (root / "lib").mkdir()
         (root / "lib/real.rs").touch()
         assert [item["path"] for item in report()["docs_health"]] == [
@@ -468,6 +468,15 @@ def run_keel_check_e2e() -> None:
             "- 说明文字\n## 活跃条目\n- [Seen: 1x | 2024-02-29] 示例\n  - 解释\n"
             "- 畸形条目\n## 归档\n- 旧说明\n", encoding="utf-8")
         assert report()["docs_health"] == [{"path": "LESSONS.md:5", "message": "malformed active lesson"}]
+        lessons_file.write_text(
+            "## 活跃条目\n### 多行块条目\n- **证据**：abc\n- **做法**：xyz\n"
+            "- **计数**：Seen 2× (2024-01-01, 2024-02-28) | 状态：active\n"
+            "### [P0] 严重问题\n- **证据**：def\n- **计数**：Seen 1× (2024-02-28) | 状态：active\n"
+            "### 缺计数的块\n- **证据**：ghi\n## 归档\n- 忽略\n", encoding="utf-8")
+        assert report()["docs_health"] == [
+            {"path": "LESSONS.md:8", "message": "[P0]"},
+            {"path": "LESSONS.md:9", "message": "malformed active lesson"},
+        ]
         lessons_file.unlink()
         plans = root / "docs/plans"
         plans.mkdir(parents=True)
